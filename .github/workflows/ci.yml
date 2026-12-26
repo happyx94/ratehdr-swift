@@ -33,7 +33,10 @@ jobs:
         run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0
       - name: Check the tests ran
         shell: bash
-        run: grep -Eq "Executed (3[0-9]|[4-9][0-9]|[0-9]{3,}) tests, with 0 failures" test.log
+        run: |
+          for suite in ParseTests FuzzTests RetryTests; do
+            grep -q "Test Suite '$suite' passed" test.log || { echo "$suite did not run"; exit 1; }
+          done
 
   macos:
     name: macOS
@@ -48,7 +51,10 @@ jobs:
         run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0
       - name: Check the tests ran
         shell: bash
-        run: grep -Eq "Executed (3[0-9]|[4-9][0-9]|[0-9]{3,}) tests, with 0 failures" test.log
+        run: |
+          for suite in ParseTests FuzzTests RetryTests; do
+            grep -q "Test Suite '$suite' passed" test.log || { echo "$suite did not run"; exit 1; }
+          done
 
   ios:
     name: iOS build
