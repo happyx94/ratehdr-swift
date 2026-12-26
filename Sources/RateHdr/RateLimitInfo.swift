@@ -180,6 +180,11 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
     /// case-insensitively. For the unstructured headers the first non-empty value wins; `RateLimit`
     /// and `RateLimit-Policy` lines are all read.
     ///
+    /// Clients and proxies may join repeated lines into one with `", "`, so `Retry-After: 5` sent
+    /// twice can arrive as `5, 5`. Values of the other rate limit headers are split back at the commas
+    /// (HTTP dates stay whole) and the first non-empty piece wins. `RateLimit-Limit` is a list and is
+    /// read whole.
+    ///
     /// - Parameter now: when the response was received; relative values are resolved against it.
     public static func parse(_ headers: some Sequence<(String, String)>, now: Date = Date()) -> RateLimitInfo {
         Parser.parse(headers, now: now)
@@ -188,11 +193,14 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
     /// Parses rate limit headers from a name to value dictionary, such as `allHeaderFields` after a
     /// cast. Names are matched case-insensitively. If the dictionary holds the same name under several
     /// spellings, the canonical spelling (`Retry-After`) wins, then the others in sorted order.
+    ///
+    /// A dictionary has one value per name, so clients such as `HTTPURLResponse` join repeated lines
+    /// with `", "`. That is handled the same way as in the pairs form.
     public static func parse(_ headers: [String: String], now: Date = Date()) -> RateLimitInfo {
         parse(orderedEntries(headers).map { ($0.key, $0.value) }, now: now)
     }
 
-    /// Parses rate limit headers from a name to values dictionary. Same rules as the single-value form.
+    /// Parses rate limit headers from a name to values dictionary. Each value is read as its own line.
     public static func parse(_ headers: [String: [String]], now: Date = Date()) -> RateLimitInfo {
         parse(orderedEntries(headers).flatMap { e in e.value.map { (e.key, $0) } }, now: now)
     }
@@ -205,6 +213,32 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
             return a.key.utf8.lexicographicallyPrecedes(b.key.utf8)
         }
     }
+}
+
+private let splitPrefixes = ["retry-after", "x-ratelimit-", "ratelimit-", "anthropic-"]
+private let dayNames: Set<Substring> = [
+    "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+]
+
+/// Splits a value that was joined from repeated header lines with `", "`, in order. A piece that is
+/// only a day name is kept together with the next one, so `Wed, 21 Oct 2015 07:28:00 GMT` (and the
+/// RFC 850 form) stays whole. `name` must be lower case. Only rate limit headers are split, and not
+/// the lists (`ratelimit`, `ratelimit-policy`, `ratelimit-limit`).
+func splitJoined(_ name: String, _ value: String) -> [Substring] {
+    guard value.utf8.contains(0x2C), name != "ratelimit-limit", name != "ratelimit-policy",
+          splitPrefixes.contains(where: name.hasPrefix)
+    else { return [value[...]] }
+    var parts = value.split(separator: ",", omittingEmptySubsequences: false)[...]
+    var out = [Substring]()
+    while let p = parts.popFirst() {
+        if dayNames.contains(trimmed(p)), let next = parts.popFirst() {
+            out.append(value[p.startIndex..<next.endIndex])
+        } else {
+            out.append(p)
+        }
+    }
+    return out
 }
 
 /// Go's http.CanonicalHeaderKey for ASCII names: upper case at the start and after each `-`.

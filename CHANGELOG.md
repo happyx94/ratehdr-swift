@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- Headers sent more than once are read again. `HTTPURLResponse` (and some proxies) join them with
+  `", "`, which turned `Retry-After: 5` sent twice into `5, 5`, and the value was skipped. Rate limit
+  headers are now split back at the commas (HTTP dates stay whole) and the first non-empty piece is
+  used. `RateLimit`, `RateLimit-Policy` and `RateLimit-Limit` are still read whole.
+- `RateLimit-Reset` accepts an HTTP date, as the README already said.
+
 ## 0.1.0
 
 First release.

@@ -18,7 +18,7 @@ Swift port of [ratehdr](https://github.com/happyx94/ratehdr) (Go),
 [ratehdr-kotlin](https://github.com/happyx94/ratehdr-kotlin), with the same parsing rules and test cases.
 
 ```swift
-.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.1.0")
+.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.1.1")
 ```
 
 Then add `RateHdr` (parser only) or `RateHdrURLSession` (parser plus retry, and it re-exports `RateHdr`)
@@ -110,9 +110,11 @@ let (data, response) = try await retry.data(for: request, session: session)
 - **Anthropic** rounds token `remaining` to the nearest thousand, so 0 does not always mean empty. The
   undocumented `anthropic-ratelimit-unified-*` headers are skipped.
 - **Clock skew.** Absolute resets (Anthropic, GitHub, OpenRouter) are compared with your clock.
-- **Repeated headers.** With name/value pairs, the first non-empty value of an unstructured header wins
-  and every `RateLimit` line is read. `HTTPURLResponse` joins repeated lines with `", "`, which is fine
-  for the `RateLimit` lists, but `Retry-After: 5` sent twice arrives as `5, 5` and is skipped.
+- **Repeated headers.** The first non-empty value of an unstructured header wins and every `RateLimit`
+  line is read. `HTTPURLResponse` (and some proxies) join repeated lines with `", "`, so
+  `Retry-After: 5` sent twice arrives as `5, 5`. Those values are split back at the commas (HTTP dates
+  stay whole) and the first non-empty piece is used. `RateLimit`, `RateLimit-Policy` and
+  `RateLimit-Limit` are lists and are read whole.
 - Header names are matched case-insensitively. Counts are `Int64` so they fit on every platform.
 
 ## License

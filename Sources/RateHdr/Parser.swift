@@ -20,10 +20,15 @@ enum Parser {
             case "ratelimit": rl.append(value)
             case "ratelimit-policy": rlp.append(value)
             default:
-                let v = trimmed(value[...])
-                if !v.isEmpty, vals[k] == nil {
-                    vals[k] = v
-                    order.append(k)
+                guard vals[k] == nil else { continue }
+                // A client or proxy may have joined repeated lines with ", ".
+                for piece in splitJoined(k, value) {
+                    let v = trimmed(piece)
+                    if !v.isEmpty {
+                        vals[k] = v
+                        order.append(k)
+                        break
+                    }
                 }
             }
         }
@@ -100,7 +105,7 @@ enum Parser {
         var l = Limit(name: "default", kind: .requests, scheme: .ietfLegacy)
         if let lim { (l.max, l.window) = parseLegacyLimit(lim) }
         if let rem { l.remaining = parseCount(firstToken(rem)) }
-        if let rst { l.reset = parseReset(firstToken(rst), now: now) }
+        if let rst { l.reset = parseReset(firstToken(rst), now: now) ?? HTTPDate.parse(rst) }
         return l.max == nil && l.remaining == nil && l.reset == nil ? [] : [l]
     }
 

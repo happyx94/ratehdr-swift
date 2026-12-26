@@ -446,6 +446,72 @@ final class ParseTests: XCTestCase {
         XCTAssertEqual(info.limits.map(\.name), ["a", "b"])
     }
 
+    func testJoinedValues() {
+        // HTTPURLResponse and some proxies join repeated lines with ", ".
+        XCTAssertEqual(RateLimitInfo.parse(["Retry-After": "5, 5"], now: NOW).retryAfter, secs(5))
+        XCTAssertEqual(RateLimitInfo.parse(["retry-after": " , 7, 9"], now: NOW).retryAfter, secs(7))
+        XCTAssertEqual(parse("Retry-After", "5, 5").retryAfter, secs(5))
+        XCTAssertEqual(RateLimitInfo.parse(["retry-after-ms": "250, 250"], now: NOW).retryAfter, millis(250))
+        let date = "Tue, 22 Dec 2026 02:15:30 GMT"
+        XCTAssertEqual(parse("Retry-After", date).retryAfter, secs(30))
+        XCTAssertEqual(parse("Retry-After", "\(date), \(date)").retryAfter, secs(30))
+        XCTAssertEqual(parse("Retry-After", "\(date), 5").retryAfter, secs(30))
+        let rfc850 = "Tuesday, 22-Dec-26 02:15:40 GMT"
+        XCTAssertEqual(parse("Retry-After", "\(rfc850), \(rfc850)").retryAfter, secs(40))
+        let asctime = "Tue Dec 22 02:15:50 2026"
+        XCTAssertEqual(parse("Retry-After", "\(asctime), \(asctime)").retryAfter, secs(50))
+
+        let gh = RateLimitInfo.parse(
+            [
+                "X-RateLimit-Limit": "60, 60",
+                "X-RateLimit-Remaining": "0, 0",
+                "X-RateLimit-Reset": "1797905760, 1797905760",
+                "X-RateLimit-Resource": "core, core",
+            ],
+            now: NOW
+        )
+        XCTAssertEqual(gh.limits, [lim("core", .requests, .xRateLimit, 60, 0, after(secs(60)))])
+        let oa = RateLimitInfo.parse(
+            ["x-ratelimit-remaining-tokens": "10, 10", "x-ratelimit-reset-tokens": "6m0s, 6m0s"], now: NOW
+        )
+        XCTAssertEqual(oa.limits.map(\.remaining), [10])
+        XCTAssertEqual(oa.limits.map(\.reset), [after(minutes(6))])
+        let an = parse(
+            "anthropic-ratelimit-requests-remaining", "3, 3",
+            "anthropic-ratelimit-requests-reset", "2026-12-22T02:16:00Z, 2026-12-22T02:16:00Z"
+        )
+        XCTAssertEqual(an.limits.map(\.remaining), [3])
+        XCTAssertEqual(an.limits.map(\.reset), [after(secs(60))])
+
+        // Lists are read whole.
+        let ietf = RateLimitInfo.parse(
+            ["RateLimit": "\"a\";r=1;t=5, \"b\";r=2", "RateLimit-Policy": "\"a\";q=10, \"b\";q=20"], now: NOW
+        )
+        XCTAssertEqual(ietf.limits.map(\.name), ["a", "b"])
+        XCTAssertEqual(ietf.limits.map(\.max), [10, 20])
+        let legacy = RateLimitInfo.parse(
+            ["RateLimit-Limit": "100, 100;w=60", "RateLimit-Remaining": "40, 40"], now: NOW
+        )
+        XCTAssertEqual(legacy.limits.map(\.window), [secs(60)])
+        XCTAssertEqual(legacy.limits.map(\.remaining), [40])
+    }
+
+    func testLegacyResetHTTPDate() {
+        let info = parse("RateLimit-Remaining", "0", "RateLimit-Reset", "Tue, 22 Dec 2026 02:16:00 GMT")
+        XCTAssertEqual(info.limits.map(\.reset), [after(secs(60))])
+    }
+
+    func testSplitJoined() {
+        XCTAssertEqual(splitJoined("retry-after", "5"), ["5"])
+        XCTAssertEqual(splitJoined("retry-after", "5, 6"), ["5", " 6"])
+        XCTAssertEqual(splitJoined("retry-after", "5, Wed"), ["5", " Wed"])
+        XCTAssertEqual(splitJoined("retry-after", "Wed"), ["Wed"])
+        XCTAssertEqual(splitJoined("retry-after", "Wed,"), ["Wed,"])
+        XCTAssertEqual(splitJoined("ratelimit-limit", "1, 1;w=1"), ["1, 1;w=1"])
+        XCTAssertEqual(splitJoined("ratelimit-policy", "a, b"), ["a, b"])
+        XCTAssertEqual(splitJoined("link", "<a>, <b>"), ["<a>, <b>"])
+    }
+
     func testLinesFirstNonEmptyWins() {
         XCTAssertEqual(parse("retry-after", " ", "Retry-After", "2", "RETRY-AFTER", "8").retryAfter, secs(2))
     }

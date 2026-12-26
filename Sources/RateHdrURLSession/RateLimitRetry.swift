@@ -7,9 +7,8 @@ import Foundation
 
 extension RateLimitInfo {
     /// Parses the rate limit headers of a response. Foundation joins repeated header lines with
-    /// `", "`. That is fine for `RateLimit` and `RateLimit-Policy`, which are lists, but a repeated
-    /// unstructured header such as `Retry-After: 5` twice arrives as `5, 5` and is skipped. Use
-    /// `parse(_:now:)` with name/value pairs if your transport keeps the lines apart.
+    /// `", "`, so `Retry-After: 5` sent twice arrives as `5, 5`. Such values are split back at the
+    /// commas (HTTP dates stay whole) and the first non-empty piece wins, as with name/value pairs.
     ///
     /// - Parameter now: when the response was received; relative values are resolved against it.
     public static func parse(_ response: HTTPURLResponse, now: Date = Date()) -> RateLimitInfo {

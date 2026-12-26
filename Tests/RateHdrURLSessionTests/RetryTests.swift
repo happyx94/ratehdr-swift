@@ -192,6 +192,11 @@ final class RetryTests: XCTestCase {
         XCTAssertEqual(info.limits.first?.remaining, 0)
     }
 
+    func testResponseExtensionJoinedValues() {
+        let info = response(429, ["Retry-After": "4, 4"]).rateLimitInfo(now: NOW)
+        XCTAssertEqual(info.retryAfter, .seconds(4))
+    }
+
     func testBackoffAndJitterBounds() {
         for n in 0..<40 {
             let b = RateLimitRetry.backoff(n)
