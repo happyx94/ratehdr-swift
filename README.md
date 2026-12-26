@@ -1,0 +1,118 @@
+# ratehdr-swift
+
+[![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fhappyx94%2Fratehdr-swift%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/happyx94/ratehdr-swift)
+[![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fhappyx94%2Fratehdr-swift%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/happyx94/ratehdr-swift)
+[![CI](https://github.com/happyx94/ratehdr-swift/actions/workflows/ci.yml/badge.svg)](https://github.com/happyx94/ratehdr-swift/actions/workflows/ci.yml)
+
+Parse rate limit headers (Retry-After, IETF RateLimit, OpenAI, Anthropic, GitHub) in Swift, and retry
+429s politely with URLSession.
+
+Every API spells its limits differently: OpenAI sends `6m0s`, Anthropic sends an RFC 3339 time, GitHub
+sends Unix seconds, OpenRouter sends Unix milliseconds, Cloudflare sends an IETF structured field.
+`RateHdr` reads all of them into one shape and needs nothing but Foundation (only
+FoundationEssentials on Linux). `RateHdrURLSession` adds a retry helper that waits the right amount of
+time on 429 and 503.
+
+Swift port of [ratehdr](https://github.com/happyx94/ratehdr) (Go),
+[ratehdr](https://www.npmjs.com/package/ratehdr) (npm) and
+[ratehdr-kotlin](https://github.com/happyx94/ratehdr-kotlin), with the same parsing rules and test cases.
+
+```swift
+.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.1.0")
+```
+
+Then add `RateHdr` (parser only) or `RateHdrURLSession` (parser plus retry) to your target. Swift 6.0
+or later, macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, or Linux.
+
+## Parse
+
+```swift
+import RateHdrURLSession
+
+let (data, response) = try await session.data(for: request)
+let info = (response as! HTTPURLResponse).rateLimitInfo()
+// or RateLimitInfo.parse(["retry-after": "5"]) with RateHdr alone,
+// or RateLimitInfo.parse([("x-ratelimit-remaining-tokens", "0")]) for name/value pairs
+
+for l in info.limits {
+    print("\(l.scheme) \(l.name): \(l.remaining ?? -1) of \(l.max ?? -1) left, resets \(String(describing: l.reset))")
+}
+if let left = info.find(.tokens)?.remaining, left < 1000 {
+    // slow down before the server makes you
+}
+if let wait = info.waitFor() {
+    print("safe to retry in \(wait)")
+}
+```
+
+`Limit` has `name`, `kind` (`requests`, `tokens`, `input_tokens`, `output_tokens`,
+`concurrent_requests`, or the raw unit), `max`, `remaining`, `used`, `reset` (a `Date`) and `window`
+(a `Duration`). Numbers the server did not send are nil.
+
+`waitFor()` uses `Retry-After` when present, otherwise the latest reset among limits with nothing
+remaining. It returns nil when the headers do not say, so you can fall back to your own backoff.
+`waitForRetry()` is for a response that was already a 429 or 503: if `waitFor()` has no answer it uses
+the earliest future reset of any limit, since OpenAI often rejects without showing an empty bucket.
+
+## Retry with URLSession
+
+```swift
+let retry = RateLimitRetry(
+    maxRetries: 3,             // default 2; 0 disables
+    maxWait: .seconds(30),     // longer server waits are returned to you, not slept
+    onWait: { req, resp, attempt, wait in print("\(resp.statusCode): retry \(attempt) in \(wait)") }
+)
+let (data, response) = try await retry.data(for: request, session: session)
+```
+
+- Retries 429 and 503 by default. Pass `retryOn` to change that (for example GitHub's 403 with
+  `x-ratelimit-remaining: 0`).
+- Waits what the headers say (`waitForRetry()`), plus up to 10% jitter (at most 1s). If `Retry-After`
+  or an empty bucket asks for more than `maxWait`, the response is returned. A wait guessed from the
+  earliest reset is capped at `maxWait` instead.
+- With no usable header, or a wait of zero, it backs off exponentially from 500ms, capped at 30s and at
+  `maxWait`, with jitter.
+- Retries any request it can send again, POST included: no body or an `httpBody`. A request with an
+  `httpBodyStream` is sent once. If a duplicate POST would be a problem, send an idempotency key,
+  narrow `retryOn`, or set `maxRetries` to 0.
+- Waits use `Task.sleep`, so cancelling the task ends them with `CancellationError`.
+  `timeoutInterval` covers each attempt, not the waits.
+- Errors from the request are passed through untouched.
+- Using AsyncHTTPClient or your own transport? `retry.send(request) { req in ... }` runs the same loop
+  around any closure that returns `(Data, HTTPURLResponse)`.
+
+## Supported headers
+
+| Scheme | Headers | Reset format | Docs |
+| --- | --- | --- | --- |
+| `.retryAfter` | `Retry-After`, `retry-after-ms` | seconds, HTTP-date, ms | [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3), [Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/quota) |
+| `.ietf` | `RateLimit`, `RateLimit-Policy` | seconds | [draft 12](https://www.ietf.org/archive/id/draft-ietf-httpapi-ratelimit-headers-12.html), [Cloudflare](https://developers.cloudflare.com/fundamentals/api/reference/limits/) |
+| `.ietfLegacy` | `RateLimit-Limit`, `-Remaining`, `-Reset` | seconds | [draft 06](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-ratelimit-headers-06) |
+| `.openAI` | `x-ratelimit-{limit,remaining,reset}-{name}` | `1s`, `6m0s`, `20ms`, or seconds | [OpenAI](https://developers.openai.com/api/docs/guides/rate-limits), [Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/quota), [Groq](https://console.groq.com/docs/rate-limits), [Mistral](https://docs.mistral.ai/resources/known-limitations) |
+| `.anthropic` | `anthropic-ratelimit-{name}-{limit,remaining,reset}`, `anthropic-priority-*`, `anthropic-fast-*` | RFC 3339 | [Anthropic](https://platform.claude.com/docs/en/api/rate-limits) |
+| `.xRateLimit` | `x-ratelimit-{limit,remaining,used,reset,resource}` | Unix s or ms | [GitHub](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), [OpenRouter](https://openrouter.ai/docs/api-reference/limits) |
+
+`info.source` is a set, since one response often carries several schemes (`Retry-After` plus
+`x-ratelimit-*`).
+
+### Notes
+
+- **Reset values without a unit.** A bare number is read by size: 1e12 and up is Unix milliseconds,
+  1e9 and up is Unix seconds, anything smaller is seconds from now. Values above 1e14 (Unix ms for the
+  year 5138) are dropped, since they are likely microseconds or nanoseconds. Duration strings, RFC 3339
+  and HTTP-dates are accepted in any reset header.
+- **Huge waits.** A wait longer than `Int64.max` nanoseconds (about 292 years) is clamped there, so the
+  retry helper returns the response instead of sleeping.
+- **IETF draft versions.** Draft 12 renamed the `RateLimit` parameters `r`/`t` to `a`/`w`. Both are
+  read, because Cloudflare still sends `r`/`t`. Per the draft, a field that is not a valid structured
+  field is ignored as a whole.
+- **Anthropic** rounds token `remaining` to the nearest thousand, so 0 does not always mean empty. The
+  undocumented `anthropic-ratelimit-unified-*` headers are skipped.
+- **Clock skew.** Absolute resets (Anthropic, GitHub, OpenRouter) are compared with your clock.
+- **Repeated headers.** Foundation joins repeated header lines with `", "`. For the unstructured headers
+  the first non-empty value wins when you pass name/value pairs.
+- Header names are matched case-insensitively. Counts are `Int64` so they fit on every platform.
+
+## License
+
+Apache 2.0. Copyright 2026 Lu Labs (happyx94).

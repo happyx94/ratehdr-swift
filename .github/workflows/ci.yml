@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (Swift ${{ matrix.swift }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:${{ matrix.swift }}
+    strategy:
+      fail-fast: false
+      matrix:
+        swift: ["6.0", "6.4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build (release)
+        run: swift build -c release
+      - name: Test
+        shell: bash
+        run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0
+      - name: Check the tests ran
+        shell: bash
+        run: grep -Eq "Executed (3[0-9]|[4-9][0-9]|[0-9]{3,}) tests, with 0 failures" test.log
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test
+        shell: bash
+        run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0
+      - name: Check the tests ran
+        shell: bash
+        run: grep -Eq "Executed (3[0-9]|[4-9][0-9]|[0-9]{3,}) tests, with 0 failures" test.log
