@@ -57,14 +57,5 @@ jobs:
           for suite in ParseTests FuzzTests RetryTests; do
             grep -q "Test Suite '$suite' passed" test.log || { echo "$suite did not run"; exit 1; }
           done
-
-  ios:
-    name: iOS build
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Build for iOS
         run: xcodebuild -scheme ratehdr-swift-Package -destination generic/platform=iOS build CODE_SIGNING_ALLOWED=NO
