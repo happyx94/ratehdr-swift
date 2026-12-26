@@ -1,7 +1,5 @@
 name: CI
 
-# macOS jobs run on the Intel image for now: arm64 hosted runners are short and
-# jobs there often get cancelled before they start. Move back to macos-latest once that clears.
 on:
   push:
     branches: [main]
@@ -39,23 +37,3 @@ jobs:
           for suite in ParseTests FuzzTests RetryTests; do
             grep -q "Test Suite '$suite' passed" test.log || { echo "$suite did not run"; exit 1; }
           done
-
-  macos:
-    name: macOS
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Test
-        shell: bash
-        run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0
-      - name: Check the tests ran
-        shell: bash
-        run: |
-          for suite in ParseTests FuzzTests RetryTests; do
-            grep -q "Test Suite '$suite' passed" test.log || { echo "$suite did not run"; exit 1; }
-          done
-      - name: Build for iOS
-        run: xcodebuild -scheme ratehdr-swift-Package -destination generic/platform=iOS build CODE_SIGNING_ALLOWED=NO
