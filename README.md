@@ -21,7 +21,8 @@ Swift port of [ratehdr](https://github.com/happyx94/ratehdr) (Go),
 .package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.1.0")
 ```
 
-Then add `RateHdr` (parser only) or `RateHdrURLSession` (parser plus retry) to your target. Swift 6.0
+Then add `RateHdr` (parser only) or `RateHdrURLSession` (parser plus retry, and it re-exports `RateHdr`)
+to your target. Swift 6.0
 or later, macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, or Linux.
 
 ## Parse
@@ -109,8 +110,9 @@ let (data, response) = try await retry.data(for: request, session: session)
 - **Anthropic** rounds token `remaining` to the nearest thousand, so 0 does not always mean empty. The
   undocumented `anthropic-ratelimit-unified-*` headers are skipped.
 - **Clock skew.** Absolute resets (Anthropic, GitHub, OpenRouter) are compared with your clock.
-- **Repeated headers.** Foundation joins repeated header lines with `", "`. For the unstructured headers
-  the first non-empty value wins when you pass name/value pairs.
+- **Repeated headers.** With name/value pairs, the first non-empty value of an unstructured header wins
+  and every `RateLimit` line is read. `HTTPURLResponse` joins repeated lines with `", "`, which is fine
+  for the `RateLimit` lists, but `Retry-After: 5` sent twice arrives as `5, 5` and is skipped.
 - Header names are matched case-insensitively. Counts are `Int64` so they fit on every platform.
 
 ## License

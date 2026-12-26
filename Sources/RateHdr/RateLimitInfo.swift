@@ -120,7 +120,9 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
     /// ``waitFor()`` and ``waitForRetry()``.
     public let retryAfter: Duration?
 
-    init(at: Date, source: Set<Scheme>, limits: [Limit], retryAfter: Duration?) {
+    /// Builds a value directly, for example to test code that reacts to rate limits. `parse` is the
+    /// usual way to get one.
+    public init(at: Date, source: Set<Scheme>, limits: [Limit], retryAfter: Duration?) {
         self.at = at
         self.source = source
         self.limits = limits

@@ -2,7 +2,6 @@ import Foundation
 import XCTest
 
 @testable import RateHdrURLSession
-import RateHdr
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
@@ -174,6 +173,19 @@ final class RetryTests: XCTestCase {
         }
     }
 
+    func testSettingsAreRecheckedInSend() async throws {
+        let s = Script([response(429, ["Retry-After": "120"]), response(200)])
+        let status = try await sendScripted(retrier(s) { $0.maxWait = .zero; $0.maxRetries = -1 }, s)
+        XCTAssertEqual(status, 429)
+        let calls = await s.calls
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testCallableFromAnActorWithCapturedState() async throws {
+        let calls = try await MainActorCaller().run()
+        XCTAssertEqual(calls, 1)
+    }
+
     func testResponseExtension() {
         let info = response(429, ["retry-after": "4", "x-ratelimit-remaining-requests": "0"]).rateLimitInfo(now: NOW)
         XCTAssertEqual(info.retryAfter, .seconds(4))
@@ -205,5 +217,21 @@ private final class Seen: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return items
+    }
+}
+
+/// Calls `send` from the main actor with a closure that touches main-actor state.
+@MainActor
+private final class MainActorCaller {
+    var calls = 0
+
+    func run() async throws -> Int {
+        let r = RateLimitRetry(maxRetries: 0)
+        let (_, resp) = try await r.send(URLRequest(url: url)) { _ in
+            self.calls += 1
+            return (Data(), response(200))
+        }
+        precondition(resp.statusCode == 200)
+        return calls
     }
 }

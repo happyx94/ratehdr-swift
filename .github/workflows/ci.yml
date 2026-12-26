@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build (release)
-        run: swift build -c release
+        run: swift build -c release -Xswiftc -warnings-as-errors
       - name: Test
         shell: bash
         run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0
@@ -49,3 +49,14 @@ jobs:
       - name: Check the tests ran
         shell: bash
         run: grep -Eq "Executed (3[0-9]|[4-9][0-9]|[0-9]{3,}) tests, with 0 failures" test.log
+
+  ios:
+    name: iOS build
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build for iOS
+        run: xcodebuild -scheme ratehdr-swift-Package -destination generic/platform=iOS build CODE_SIGNING_ALLOWED=NO

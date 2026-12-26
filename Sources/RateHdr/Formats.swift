@@ -145,7 +145,8 @@ private func isLower(_ c: UInt8) -> Bool { c >= 0x61 && c <= 0x7A }
 
 // MARK: RFC 3339
 
-/// RFC 3339 date-times such as `2026-12-22T02:15:30Z` or `2026-12-21T18:15:30.5-08:00`.
+/// RFC 3339 date-times such as `2026-12-22T02:15:30Z` or `2026-12-21T18:15:30.5-08:00`. Lower case
+/// `t` and `z` are accepted on purpose, as RFC 3339 section 5.6 allows.
 enum RFC3339 {
     static func parse(_ s: Substring) -> Date? {
         let b = Array(s.utf8)
@@ -194,10 +195,15 @@ enum RFC3339 {
 // MARK: HTTP-date
 
 /// HTTP-date (RFC 9110 section 5.6.7) in its three forms: IMF-fixdate, RFC 850 and asctime. The day
-/// name is checked for shape only, like Go's http.ParseTime.
+/// name must be a real English day name but is not checked against the date, like Go's http.ParseTime.
 enum HTTPDate {
     private static let months: [[UInt8]] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         .map { Array($0.utf8) }
+
+    private static let shortDays: Set<[UInt8]> = Set(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map { Array($0.utf8) })
+    private static let longDays: Set<[UInt8]> = Set(
+        ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map { Array($0.utf8) }
+    )
 
     private static func month(_ b: [UInt8], _ i: Int) -> Int? {
         guard i + 3 <= b.count else { return nil }
@@ -211,7 +217,9 @@ enum HTTPDate {
         var i = 1
         while i < b.count, isLower(b[i]) { i += 1 }
         let n = i - 1
-        guard n >= min, n <= max, i + end.count <= b.count, Array(b[i..<(i + end.count)]) == end else { return nil }
+        guard n >= min, n <= max, i + end.count <= b.count, Array(b[i..<(i + end.count)]) == end,
+              (n == 2 ? shortDays : longDays).contains(Array(b[0..<i]))
+        else { return nil }
         return i + end.count
     }
 
@@ -340,6 +348,7 @@ enum GoDuration {
                 v += UInt64(Double(f) * (Double(unit) / scale))
                 guard v <= limit else { return nil }
             }
+            guard v <= limit - total else { return nil }
             total += v
             guard total <= limit else { return nil }
         }

@@ -468,6 +468,10 @@ final class ParseTests: XCTestCase {
         XCTAssertNil(GoDuration.parse("3d"))
         XCTAssertNil(GoDuration.parse("."))
         XCTAssertNil(GoDuration.parse("9999999999h"))
+        XCTAssertNil(GoDuration.parse("9223372036854775808ns9223372036854775808ns"))
+        XCTAssertNil(GoDuration.parse("9223372036854775808ns1ns"))
+        XCTAssertNil(GoDuration.parse("9223372036854775807ns1ns"))
+        XCTAssertEqual(GoDuration.parse("9223372036854775806ns1ns"), .nanoseconds(Int64.max))
         XCTAssertNil(GoDuration.parse("1" + String(repeating: "0", count: 400) + "h"))
     }
 
@@ -475,6 +479,8 @@ final class ParseTests: XCTestCase {
         XCTAssertNil(HTTPDate.parse("Tue, 30 Feb 2026 02:16:00 GMT"))
         XCTAssertNil(HTTPDate.parse("Tue, 22 Dec 2026 02:16:00 UTC"))
         XCTAssertNil(HTTPDate.parse("Tue, 22 Dec 2026 24:00:00 GMT"))
+        XCTAssertNil(HTTPDate.parse("Xyz, 06 Nov 1994 08:49:37 GMT"))
+        XCTAssertNil(HTTPDate.parse("Sunnyday, 06-Nov-94 08:49:37 GMT"))
         XCTAssertEqual(HTTPDate.parse("Sun Nov  6 08:49:37 1994"), Date(timeIntervalSince1970: 784_111_777))
         XCTAssertEqual(HTTPDate.parse("Sun, 06 Nov 1994 08:49:37 GMT"), Date(timeIntervalSince1970: 784_111_777))
         XCTAssertEqual(HTTPDate.parse("Sunday, 06-Nov-94 08:49:37 GMT"), Date(timeIntervalSince1970: 784_111_777))
@@ -484,6 +490,12 @@ final class ParseTests: XCTestCase {
         XCTAssertNil(RFC3339.parse("2026-13-22T02:15:30Z"))
         XCTAssertEqual(RFC3339.parse("1970-01-01T00:00:00.123456789Z")?.timeIntervalSince1970 ?? 0, 0.123456789, accuracy: 1e-6)
         XCTAssertEqual(RFC3339.parse("2026-12-22T11:15:30+09:00"), after(secs(30)))
+    }
+
+    func testPublicInit() {
+        let l = Limit(name: "requests", kind: .requests, scheme: .openAI, remaining: 0, reset: after(secs(4)))
+        let info = RateLimitInfo(at: NOW, source: [.openAI], limits: [l], retryAfter: nil)
+        XCTAssertEqual(info.waitFor(), secs(4))
     }
 
     func testDescriptionIsReadable() {
@@ -532,6 +544,7 @@ final class FuzzTests: XCTestCase {
         for v in [
             String(repeating: "9", count: 5000), "1" + String(repeating: "0", count: 400) + "h",
             "\"a\";a=999999999999999", "\"a\";w=9223372036",
+            "9223372036854775808ns9223372036854775808ns", "9223372036854775808ns1ns",
         ] {
             for n in names { _ = RateLimitInfo.parse([(n, v)], now: NOW).waitForRetry() }
         }

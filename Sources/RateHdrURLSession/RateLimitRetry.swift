@@ -1,5 +1,5 @@
 import Foundation
-import RateHdr
+@_exported import RateHdr
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
@@ -7,7 +7,9 @@ import RateHdr
 
 extension RateLimitInfo {
     /// Parses the rate limit headers of a response. Foundation joins repeated header lines with
-    /// `", "`, which is fine for `RateLimit` and `RateLimit-Policy` (they are lists).
+    /// `", "`. That is fine for `RateLimit` and `RateLimit-Policy`, which are lists, but a repeated
+    /// unstructured header such as `Retry-After: 5` twice arrives as `5, 5` and is skipped. Use
+    /// `parse(_:now:)` with name/value pairs if your transport keeps the lines apart.
     ///
     /// - Parameter now: when the response was received; relative values are resolved against it.
     public static func parse(_ response: HTTPURLResponse, now: Date = Date()) -> RateLimitInfo {
@@ -39,10 +41,10 @@ extension HTTPURLResponse {
 /// Waits use `Task.sleep`, so cancelling the task ends a pending wait with `CancellationError`.
 /// `URLRequest.timeoutInterval` covers each attempt, not the waits between them.
 public struct RateLimitRetry: Sendable {
-    /// Retries after the first attempt. Default 2; 0 disables retries.
+    /// Retries after the first attempt. Default 2; 0 disables retries. Negative values count as 0.
     public var maxRetries: Int
     /// Longest single wait. If the server asks for longer, the response is returned to the caller
-    /// instead. Default one minute.
+    /// instead. Default one minute. Zero or less means the default.
     public var maxWait: Duration
     /// Decides whether a response should be retried. Default: status 429 or 503.
     public var retryOn: @Sendable (HTTPURLResponse) -> Bool
@@ -73,16 +75,25 @@ public struct RateLimitRetry: Sendable {
 
     /// Sends `request` with `session`, retrying as described above. Non-HTTP responses throw
     /// `URLError(.badServerResponse)`.
-    public func data(for request: URLRequest, session: URLSession = .shared) async throws -> (Data, HTTPURLResponse) {
-        try await send(request) { try await session.fetch($0) }
+    public func data(
+        for request: URLRequest,
+        session: URLSession = .shared,
+        isolation: isolated (any Actor)? = #isolation
+    ) async throws -> (Data, HTTPURLResponse) {
+        try await send(request, isolation: isolation) { try await session.fetch($0) }
     }
 
     /// Sends `request` with your own transport, retrying as described above. `fetch` is called once
     /// per attempt.
     public func send(
         _ request: URLRequest,
+        isolation: isolated (any Actor)? = #isolation,
         using fetch: (URLRequest) async throws -> (Data, HTTPURLResponse)
     ) async throws -> (Data, HTTPURLResponse) {
+        // The properties are public vars, so recheck what init checks: negative means none, a
+        // non-positive maxWait means the default.
+        let maxRetries = Swift.max(0, self.maxRetries)
+        let maxWait = self.maxWait > .zero ? self.maxWait : Self.defaultMaxWait
         var attempt = 0
         while true {
             let (data, response) = try await fetch(request)
@@ -91,11 +102,12 @@ public struct RateLimitRetry: Sendable {
             }
 
             let info = RateLimitInfo.parse(response, now: now())
+            let rw = info.retryWait()
             var wait: Duration
-            if let rw = info.retryWait(), rw.stated, rw.wait > maxWait {
+            if let rw, rw.stated, rw.wait > maxWait {
                 // The server asked for longer than we are willing to wait.
                 return (data, response)
-            } else if let rw = info.retryWait(), rw.wait > .zero {
+            } else if let rw, rw.wait > .zero {
                 wait = rw.wait + Self.smallJitter(rw.wait)
             } else {
                 // No usable header, or a wait of zero (Retry-After: 0, a date or reset already
