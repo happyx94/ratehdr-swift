@@ -5,6 +5,8 @@
 - CI runs the tests on an Android emulator (x86_64, API 28, Swift 6.4.4). Before, Android was
   build only.
 - The Android test build treats warnings as errors too.
+- The Android job boots a fresh emulator each run instead of restoring a cached snapshot, which
+  had started to hang or fail before the tests ran.
 
 ## 0.1.2
 
