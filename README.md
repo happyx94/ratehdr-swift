@@ -18,7 +18,7 @@ Swift port of [ratehdr](https://github.com/happyx94/ratehdr) (Go),
 [ratehdr-kotlin](https://github.com/happyx94/ratehdr-kotlin), with the same parsing rules and test cases.
 
 ```swift
-.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.1.1")
+.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.1.2")
 ```
 
 Then add `RateHdr` (parser only) or `RateHdrURLSession` (parser plus retry, and it re-exports `RateHdr`)
@@ -102,6 +102,9 @@ let (data, response) = try await retry.data(for: request, session: session)
   1e9 and up is Unix seconds, anything smaller is seconds from now. Values above 1e14 (Unix ms for the
   year 5138) are dropped, since they are likely microseconds or nanoseconds. Duration strings, RFC 3339
   and HTTP-dates are accepted in any reset header.
+- **Two-digit years.** The old RFC 850 date form (`Sunday, 06-Nov-94 08:49:37 GMT`) reads its year
+  the way RFC 9110 asks: the matching year no more than 50 years after `now`. So in 2026, `70` is 2070,
+  not 1970.
 - **Huge waits.** A wait longer than `Int64.max` nanoseconds (about 292 years) is clamped there, so the
   retry helper returns the response instead of sleeping.
 - **IETF draft versions.** Draft 12 renamed the `RateLimit` parameters `r`/`t` to `a`/`w`. Both are

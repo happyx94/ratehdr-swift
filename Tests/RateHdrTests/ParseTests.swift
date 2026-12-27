@@ -542,20 +542,98 @@ final class ParseTests: XCTestCase {
     }
 
     func testDates() {
-        XCTAssertNil(HTTPDate.parse("Tue, 30 Feb 2026 02:16:00 GMT"))
-        XCTAssertNil(HTTPDate.parse("Tue, 22 Dec 2026 02:16:00 UTC"))
-        XCTAssertNil(HTTPDate.parse("Tue, 22 Dec 2026 24:00:00 GMT"))
-        XCTAssertNil(HTTPDate.parse("Xyz, 06 Nov 1994 08:49:37 GMT"))
-        XCTAssertNil(HTTPDate.parse("Sunnyday, 06-Nov-94 08:49:37 GMT"))
-        XCTAssertEqual(HTTPDate.parse("Sun Nov  6 08:49:37 1994"), Date(timeIntervalSince1970: 784_111_777))
-        XCTAssertEqual(HTTPDate.parse("Sun, 06 Nov 1994 08:49:37 GMT"), Date(timeIntervalSince1970: 784_111_777))
-        XCTAssertEqual(HTTPDate.parse("Sunday, 06-Nov-94 08:49:37 GMT"), Date(timeIntervalSince1970: 784_111_777))
-        XCTAssertEqual(HTTPDate.parse("Wed, 29 Feb 2000 00:00:00 GMT"), Date(timeIntervalSince1970: 951_782_400))
+        XCTAssertNil(HTTPDate.parse("Tue, 30 Feb 2026 02:16:00 GMT", now: NOW))
+        XCTAssertNil(HTTPDate.parse("Tue, 22 Dec 2026 02:16:00 UTC", now: NOW))
+        XCTAssertNil(HTTPDate.parse("Tue, 22 Dec 2026 24:00:00 GMT", now: NOW))
+        XCTAssertNil(HTTPDate.parse("Xyz, 06 Nov 1994 08:49:37 GMT", now: NOW))
+        XCTAssertNil(HTTPDate.parse("Sunnyday, 06-Nov-94 08:49:37 GMT", now: NOW))
+        XCTAssertEqual(HTTPDate.parse("Sun Nov  6 08:49:37 1994", now: NOW), Date(timeIntervalSince1970: 784_111_777))
+        XCTAssertEqual(HTTPDate.parse("Sun, 06 Nov 1994 08:49:37 GMT", now: NOW), Date(timeIntervalSince1970: 784_111_777))
+        XCTAssertEqual(HTTPDate.parse("Wed, 29 Feb 2000 00:00:00 GMT", now: NOW), Date(timeIntervalSince1970: 951_782_400))
         XCTAssertNil(RFC3339.parse("2026-12-22 02:15:30Z"))
         XCTAssertNil(RFC3339.parse("2026-12-22T02:15:30"))
         XCTAssertNil(RFC3339.parse("2026-13-22T02:15:30Z"))
         XCTAssertEqual(RFC3339.parse("1970-01-01T00:00:00.123456789Z")?.timeIntervalSince1970 ?? 0, 0.123456789, accuracy: 1e-6)
         XCTAssertEqual(RFC3339.parse("2026-12-22T11:15:30+09:00"), after(secs(30)))
+    }
+
+    func utc(_ s: String) -> Date { RFC3339.parse(Substring(s))! }
+
+    func testRFC850TwoDigitYear() {
+        let cases: [(String, String?)] = [
+            ("Tuesday, 22-Dec-26 02:16:00 GMT", "2026-12-22T02:16:00Z"),
+            ("Sunday, 06-Nov-94 08:49:37 GMT", "1994-11-06T08:49:37Z"),
+            ("Friday, 01-Jan-27 00:00:00 GMT", "2027-01-01T00:00:00Z"),
+            ("Wednesday, 01-Jan-70 00:00:00 GMT", "2070-01-01T00:00:00Z"), // the old 1969 pivot said 1970
+            ("Tuesday, 22-Dec-76 02:15:00 GMT", "2076-12-22T02:15:00Z"), // exactly 50 years ahead
+            ("Wednesday, 22-Dec-76 02:15:01 GMT", "1976-12-22T02:15:01Z"), // one second past that
+            ("Saturday, 01-Jan-77 00:00:00 GMT", "1977-01-01T00:00:00Z"),
+            ("Tuesday, 29-Feb-00 00:00:00 GMT", "2000-02-29T00:00:00Z"),
+            ("Wednesday, 30-Feb-00 00:00:00 GMT", nil),
+        ]
+        for (input, want) in cases {
+            XCTAssertEqual(HTTPDate.parse(Substring(input), now: NOW), want.map(utc), input)
+        }
+
+        // Across a century: in 2099, "01" is 2101 and "50" is 2050.
+        let late = utc("2099-06-01T00:00:00Z")
+        let lateCases: [(String, String)] = [
+            ("Saturday, 01-Jan-01 00:00:00 GMT", "2101-01-01T00:00:00Z"),
+            ("Saturday, 01-Jan-50 00:00:00 GMT", "2050-01-01T00:00:00Z"),
+            // 2048 is more than 50 years back, so "48" is 2148.
+            ("Thursday, 29-Feb-48 00:00:00 GMT", "2148-02-29T00:00:00Z"),
+            // The other two forms keep their four-digit year whatever now is.
+            ("Sun, 06 Nov 1994 08:49:37 GMT", "1994-11-06T08:49:37Z"),
+            ("Sun Nov  6 08:49:37 1994", "1994-11-06T08:49:37Z"),
+        ]
+        for (input, want) in lateCases {
+            XCTAssertEqual(HTTPDate.parse(Substring(input), now: late), utc(want), input)
+        }
+    }
+
+    func testRFC850LeapDayAndExtremeNow() {
+        let leap = utc("2028-02-29T12:00:00Z")
+        XCTAssertNil(HTTPDate.parse("Tuesday, 29-Feb-78 12:00:00 GMT", now: leap)) // 2078 has no 29 Feb
+        // now is 29 Feb, so the window ends on 28 Feb 2078 at the same time of day.
+        XCTAssertEqual(HTTPDate.parse("Monday, 28-Feb-78 12:00:00 GMT", now: leap), utc("2078-02-28T12:00:00Z"))
+        XCTAssertEqual(HTTPDate.parse("Tuesday, 28-Feb-78 12:00:01 GMT", now: leap), utc("1978-02-28T12:00:01Z"))
+
+        // A now before 1970 and one with a fraction of a second.
+        XCTAssertEqual(
+            HTTPDate.parse("Tuesday, 06-Nov-94 08:49:37 GMT", now: utc("1940-01-01T00:00:00Z")),
+            utc("1894-11-06T08:49:37Z")
+        )
+        // Half a second before NOW, so 02:15:00 in 2076 is just past the window. Rounding the clock
+        // to the nearest or next second would wrongly keep it.
+        let frac = Date(timeIntervalSince1970: NOW.timeIntervalSince1970 - 0.5)
+        XCTAssertEqual(HTTPDate.parse("Tuesday, 22-Dec-76 02:15:00 GMT", now: frac), utc("1976-12-22T02:15:00Z"))
+
+        // A now far outside any real clock skips the date instead of misbehaving.
+        for t in [1e15, -1e15, Double.infinity, -Double.infinity, Double.nan] {
+            let now = Date(timeIntervalSince1970: t)
+            XCTAssertNil(HTTPDate.parse("Sunday, 06-Nov-94 08:49:37 GMT", now: now), "\(t)")
+            let info = RateLimitInfo.parse([("Retry-After", "Sunday, 06-Nov-94 08:49:37 GMT")], now: now)
+            XCTAssertNil(info.retryAfter, "\(t)")
+        }
+    }
+
+    func testRFC850UsesNow() {
+        // The 1969 pivot read this as 1970, a date in the past, so the wait came out as zero.
+        XCTAssertEqual(parse("Retry-After", "Wednesday, 01-Jan-70 00:00:00 GMT").retryAfter, secs(1_357_854_300))
+        XCTAssertEqual(parseReset("Wednesday, 01-Jan-70 00:00:00 GMT", now: NOW), utc("2070-01-01T00:00:00Z"))
+        let info = parse("RateLimit-Remaining", "0", "RateLimit-Reset", "Wednesday, 01-Jan-70 00:00:00 GMT")
+        XCTAssertEqual(info.limits.map(\.reset), [utc("2070-01-01T00:00:00Z")])
+    }
+
+    func testCivilFromDays() {
+        for days in [-1_000_000, -719_468, -1, 0, 1, 10_957, 11_016, 20_809, 2_932_896] {
+            let (y, m, d) = civilFromDays(days)
+            XCTAssertEqual(daysFromCivil(y, m, d), days, "\(days)")
+        }
+        let leap = civilFromDays(11_016)
+        XCTAssertEqual([leap.year, leap.month, leap.day], [2000, 2, 29])
+        let before = civilFromDays(-1)
+        XCTAssertEqual([before.year, before.month, before.day], [1969, 12, 31])
     }
 
     func testPublicInit() {

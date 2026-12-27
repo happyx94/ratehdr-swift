@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
+- RFC 850 dates (`Sunday, 06-Nov-94 08:49:37 GMT`) in `Retry-After` and reset headers now read the
+  two-digit year the way RFC 9110 asks: the one matching year no more than 50 years after the `now`
+  passed to `parse`, and less than 50 years before it. Before, a fixed 1969 pivot was used, so in 2026
+  a year like `70` was read as 1970 instead of 2070. The other two date forms are unchanged. Same fix
+  as the Go and npm versions.
 - DocC catalog with a getting started article and grouped API pages, for the hosted docs on Swift Package Index.
 - Doc comment fixes so the docs build without warnings.
 

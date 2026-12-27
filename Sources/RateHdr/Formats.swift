@@ -97,7 +97,7 @@ func parseReset(_ raw: Substring, now: Date) -> Date? {
         return now.addingTimeInterval(f)
     }
     if let d = RFC3339.parse(v) { return d }
-    if let d = HTTPDate.parse(v) { return d }
+    if let d = HTTPDate.parse(v, now: now) { return d }
     return GoDuration.parse(v).map { now.addingTimeInterval(seconds($0)) }
 }
 
@@ -112,6 +112,20 @@ func daysFromCivil(_ y0: Int, _ m: Int, _ d: Int) -> Int {
     let doy = (153 * mp + 2) / 5 + d - 1
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
     return era * 146_097 + doe - 719_468
+}
+
+/// The proleptic Gregorian date for days since 1970-01-01 (Howard Hinnant's civil_from_days).
+func civilFromDays(_ z0: Int) -> (year: Int, month: Int, day: Int) {
+    let z = z0 + 719_468
+    let era = (z >= 0 ? z : z - 146_096) / 146_097
+    let doe = z - era * 146_097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = mp < 10 ? mp + 3 : mp - 9
+    let y = yoe + era * 400
+    return (m <= 2 ? y + 1 : y, m, d)
 }
 
 func daysInMonth(_ y: Int, _ m: Int) -> Int {
@@ -196,6 +210,7 @@ enum RFC3339 {
 
 /// HTTP-date (RFC 9110 section 5.6.7) in its three forms: IMF-fixdate, RFC 850 and asctime. The day
 /// name must be a real English day name but is not checked against the date, like Go's http.ParseTime.
+/// The two-digit year of the RFC 850 form is read relative to `now`, as RFC 9110 asks.
 enum HTTPDate {
     private static let months: [[UInt8]] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         .map { Array($0.utf8) }
@@ -238,7 +253,7 @@ enum HTTPDate {
         i + 4 == b.count && Array(b[i...]) == gmt
     }
 
-    static func parse(_ s: Substring) -> Date? {
+    static func parse(_ s: Substring, now: Date) -> Date? {
         let b = Array(s.utf8)
         // Sun, 06 Nov 1994 08:49:37 GMT
         if let i = dayName(b, min: 2, max: 2, end: Array(", ".utf8)),
@@ -256,7 +271,7 @@ enum HTTPDate {
            let yy = digits(b, i + 7, 2), i + 9 < b.count, b[i + 9] == 0x20,
            let (h, mi, sec) = clock(b, i + 10), endsWithGMT(b, at: i + 18)
         {
-            return date(yy >= 69 ? 1900 + yy : 2000 + yy, mo, d, h, mi, sec)
+            return rfc850(yy, mo, d, h, mi, sec, now: now)
         }
         // Sun Nov  6 08:49:37 1994
         if let i = dayName(b, min: 2, max: 2, end: [0x20]),
@@ -274,6 +289,44 @@ enum HTTPDate {
 
     private static func date(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int, _ s: Int) -> Date? {
         epochSeconds(y, mo, d, h, mi, s).map { Date(timeIntervalSince1970: Double($0)) }
+    }
+
+    /// The `now` range rfc850 handles, in seconds from 1970 (about 317,000 years each way). A clock
+    /// outside it skips the date.
+    private static let maxNow = 1e13
+
+    /// Picks the year for an RFC 850 date. RFC 9110 says a two-digit year that looks more than 50
+    /// years in the future means the most recent past year with the same last two digits, so the
+    /// result is the one matching year in (now - 50 years, now + 50 years]. At 2026-12-22T02:15:00Z,
+    /// `22-Dec-76 02:15:00` is 2076 but `22-Dec-76 02:15:01` is 1976. Returns nil when that year has
+    /// no such date (29 Feb).
+    ///
+    /// https://www.rfc-editor.org/rfc/rfc9110#section-5.6.7
+    private static func rfc850(_ yy: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int, _ s: Int, now: Date) -> Date? {
+        let t = now.timeIntervalSince1970
+        guard t.isFinite, abs(t) < maxNow else { return nil }
+        // Split now into whole seconds, rounded down, and the fraction. Candidates are whole seconds,
+        // so only the rounded-down part decides; the fraction keeps the window ends exact.
+        let whole = t.rounded(.down)
+        let frac = t - whole
+        let secs = Int(whole)
+        let days = secs >= 0 ? secs / 86400 : (secs - 86399) / 86400
+        let timeOfDay = secs - days * 86400
+        let (ny, nm, nd) = civilFromDays(days)
+        // now moved by n years, with 29 Feb becoming 28 Feb in a non-leap year.
+        func shifted(_ n: Int) -> Double? {
+            let y = ny + n
+            let day = min(nd, daysInMonth(y, nm))
+            return epochSeconds(y, nm, day, 0, 0, 0).map { Double($0 + timeOfDay) + frac }
+        }
+        guard let low = shifted(-50), let high = shifted(50) else { return nil }
+        let base = ny - ((ny % 100) + 100) % 100 + yy
+        for y in [base, base - 100, base + 100] {
+            guard let e = epochSeconds(y, mo, d, h, mi, s) else { continue } // 29 Feb in a non-leap year
+            let c = Double(e)
+            if c > low && c <= high { return Date(timeIntervalSince1970: c) }
+        }
+        return nil
     }
 }
 
