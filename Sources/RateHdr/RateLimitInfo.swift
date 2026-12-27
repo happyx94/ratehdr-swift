@@ -185,7 +185,9 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
     /// (HTTP dates stay whole) and the first non-empty piece wins. `RateLimit-Limit` is a list and is
     /// read whole.
     ///
-    /// - Parameter now: when the response was received; relative values are resolved against it.
+    /// - Parameters:
+    ///   - headers: name and value pairs, one per header line.
+    ///   - now: when the response was received; relative values are resolved against it.
     public static func parse(_ headers: some Sequence<(String, String)>, now: Date = Date()) -> RateLimitInfo {
         Parser.parse(headers, now: now)
     }

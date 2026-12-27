@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- DocC catalog with a getting started article and grouped API pages, for the hosted docs on Swift Package Index.
+- Doc comment fixes so the docs build without warnings.
+
 ## 0.1.1
 
 - Headers sent more than once are read again. `HTTPURLResponse` (and some proxies) join them with

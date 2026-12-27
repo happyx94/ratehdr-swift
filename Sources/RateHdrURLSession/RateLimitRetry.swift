@@ -29,7 +29,7 @@ extension HTTPURLResponse {
 }
 
 /// Sends a request and retries responses with status 429 or 503, waiting as long as the response
-/// headers ask (see ``RateLimitInfo/waitForRetry()``). When the headers give no wait, or say zero,
+/// headers ask (see `RateLimitInfo.waitForRetry()`). When the headers give no wait, or say zero,
 /// it uses capped exponential backoff with jitter.
 ///
 /// Any request whose body can be sent again is retried, POST included: no body, or `httpBody`
