@@ -24,7 +24,7 @@ Swift port of [ratehdr](https://github.com/happyx94/ratehdr) (Go),
 Then add `RateHdr` (parser only) or `RateHdrURLSession` (parser plus retry, and it re-exports `RateHdr`)
 to your target. Swift 6.0
 or later, macOS 13, iOS 16, tvOS 16, watchOS 9, visionOS 1, or Linux. Android works too with the Swift SDK for
-Android; CI runs the tests on an emulator with Swift 6.4.
+Android; CI runs the tests on an emulator with Swift 6.4 for each release.
 
 ## Parse
 
