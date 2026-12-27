@@ -83,7 +83,7 @@ jobs:
           PORTS: ""
         run: |
           triple=x86_64-unknown-linux-android$API_LEVEL
-          swift build --build-tests --swift-sdks-path "$SWIFT_SDKS" --swift-sdk $triple
+          swift build --build-tests --swift-sdks-path "$SWIFT_SDKS" --swift-sdk $triple -Xswiftc -warnings-as-errors
           bin=$(swift build --build-tests --swift-sdks-path "$SWIFT_SDKS" --swift-sdk $triple --show-bin-path)
           sdk="$SWIFT_SDKS/swift-$SWIFT-RELEASE_android.artifactbundle/swift-android"
           pack="$RUNNER_TEMP/android-tests"

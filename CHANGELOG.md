@@ -4,6 +4,7 @@
 
 - CI runs the tests on an Android emulator (x86_64, API 28, Swift 6.4.4). Before, Android was
   build only.
+- The Android test build treats warnings as errors too.
 
 ## 0.1.2
 
