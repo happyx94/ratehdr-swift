@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- CI runs the tests on an Android emulator (x86_64, API 28, Swift 6.4.4). Before, Android was
+  build only.
+
 ## 0.1.2
 
 - RFC 850 dates (`Sunday, 06-Nov-94 08:49:37 GMT`) in `Retry-After` and reset headers now read the
