@@ -10,7 +10,9 @@ extension RateLimitInfo {
     /// `", "`, so `Retry-After: 5` sent twice arrives as `5, 5`. Such values are split back at the
     /// commas (HTTP dates stay whole) and the first non-empty piece wins, as with name/value pairs.
     ///
-    /// - Parameter now: when the response was received; relative values are resolved against it.
+    /// - Parameters:
+    ///   - response: The response whose headers to read.
+    ///   - now: When the response was received; relative values are resolved against it.
     public static func parse(_ response: HTTPURLResponse, now: Date = Date()) -> RateLimitInfo {
         var headers = [String: String]()
         for (k, v) in response.allHeaderFields {
