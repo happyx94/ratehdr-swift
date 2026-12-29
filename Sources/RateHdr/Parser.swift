@@ -101,16 +101,43 @@ enum Parser {
 
     // RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset from drafts 00 to 06. Reset is
     // delta-seconds by spec, but the size heuristic applies because some servers send a timestamp.
+    //
+    // GitLab adds RateLimit-Name (the throttle), RateLimit-Observed (requests counted in the
+    // window) and, on a 429, RateLimit-ResetTime (an HTTP-date). It also rounds RateLimit-Limit to
+    // a per-minute figure while Remaining is counted against the real limit, so with a one-hour
+    // window the trio can say 120 max and 7150 remaining. When Observed is sent and something
+    // remains, max is taken from remaining + observed, which is the real limit.
+    // https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/
     private static func parseIETFLegacy(_ vals: [String: Substring], now: Date) -> [Limit] {
         let lim = vals["ratelimit-limit"]
         let rem = vals["ratelimit-remaining"]
         let rst = vals["ratelimit-reset"]
         if lim == nil && rem == nil && rst == nil { return [] }
-        var l = Limit(name: "default", kind: .requests, scheme: .ietfLegacy)
+        let name = vals["ratelimit-name"].map(trimmed).flatMap { isLimitName($0) ? String($0) : nil }
+        var l = Limit(name: name ?? "default", kind: .requests, scheme: .ietfLegacy)
         if let lim { (l.max, l.window) = parseLegacyLimit(lim) }
         if let rem { l.remaining = parseCount(firstToken(rem)) }
+        if let obs = vals["ratelimit-observed"] { l.used = parseCount(firstToken(obs)) }
+        if let r = l.remaining, r > 0, let u = l.used {
+            let (total, overflow) = r.addingReportingOverflow(u)
+            if !overflow && total != l.max {
+                l.max = total
+                l.window = nil  // the w parameter, if any, described the rounded figure
+            }
+        }
         if let rst { l.reset = parseReset(firstToken(rst), now: now) ?? HTTPDate.parse(rst, now: now) }
-        return l.max == nil && l.remaining == nil && l.reset == nil ? [] : [l]
+        if l.reset == nil, let rt = vals["ratelimit-resettime"] { l.reset = HTTPDate.parse(rt, now: now) }
+        return l.max == nil && l.remaining == nil && l.used == nil && l.reset == nil ? [] : [l]
+    }
+
+    // A short header token (letters, digits, "_", "-", ".") is accepted as a limit name, so odd
+    // values never end up in logs or metrics labels.
+    private static func isLimitName(_ v: Substring) -> Bool {
+        !v.isEmpty && v.utf8.count <= 64
+            && v.utf8.allSatisfy { c in
+                (c >= 0x61 && c <= 0x7A) || (c >= 0x41 && c <= 0x5A) || (c >= 0x30 && c <= 0x39)
+                    || c == 0x5F || c == 0x2D || c == 0x2E
+            }
     }
 
     private static func firstToken(_ v: Substring) -> Substring {

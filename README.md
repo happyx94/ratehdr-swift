@@ -4,8 +4,8 @@
 [![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fhappyx94%2Fratehdr-swift%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/happyx94/ratehdr-swift)
 [![CI](https://github.com/happyx94/ratehdr-swift/actions/workflows/ci.yml/badge.svg)](https://github.com/happyx94/ratehdr-swift/actions/workflows/ci.yml)
 
-Parse rate limit headers (Retry-After, IETF RateLimit, OpenAI, Anthropic, GitHub, X, Linear, HubSpot,
-Shopify) in Swift, and retry 429s politely with URLSession.
+Parse rate limit headers (Retry-After, IETF RateLimit, OpenAI, Anthropic, GitHub, GitLab, X, Linear,
+HubSpot, Shopify) in Swift, and retry 429s politely with URLSession.
 
 Every API spells its limits differently: OpenAI sends `6m0s`, Anthropic sends an RFC 3339 time, GitHub
 sends Unix seconds, OpenRouter sends Unix milliseconds, Cloudflare sends an IETF structured field.
@@ -16,9 +16,10 @@ time on 429 and 503.
 Swift port of [ratehdr](https://github.com/happyx94/ratehdr) (Go),
 [ratehdr](https://www.npmjs.com/package/ratehdr) (npm) and
 [ratehdr-kotlin](https://github.com/happyx94/ratehdr-kotlin), with the same parsing rules and test cases.
+The GitLab extras added in 0.3.0 are not in the Kotlin port yet.
 
 ```swift
-.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.2.0")
+.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.3.0")
 ```
 
 Then add `RateHdr` (parser only) or `RateHdrURLSession` (parser plus retry, and it re-exports `RateHdr`)
@@ -89,7 +90,7 @@ let (data, response) = try await retry.data(for: request, session: session)
 | --- | --- | --- | --- |
 | `.retryAfter` | `Retry-After`, `retry-after-ms` | seconds, HTTP-date, ms | [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3), [Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/quota) |
 | `.ietf` | `RateLimit`, `RateLimit-Policy` | seconds | [draft 12](https://www.ietf.org/archive/id/draft-ietf-httpapi-ratelimit-headers-12.html), [Cloudflare](https://developers.cloudflare.com/fundamentals/api/reference/limits/) |
-| `.ietfLegacy` | `RateLimit-Limit`, `-Remaining`, `-Reset` | seconds | [draft 06](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-ratelimit-headers-06) |
+| `.ietfLegacy` | `RateLimit-Limit`, `-Remaining`, `-Reset`, plus GitLab's `-Name`, `-Observed`, `-ResetTime` | seconds, Unix s (GitLab) | [draft 06](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-ratelimit-headers-06), [GitLab](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/) |
 | `.openAI` | `x-ratelimit-{limit,remaining,reset}-{name}` | `1s`, `6m0s`, `20ms`, or seconds | [OpenAI](https://developers.openai.com/api/docs/guides/rate-limits), [Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/quota), [Groq](https://console.groq.com/docs/rate-limits), [Mistral](https://docs.mistral.ai/resources/known-limitations) |
 | `.anthropic` | `anthropic-ratelimit-{name}-{limit,remaining,reset}`, `anthropic-priority-*`, `anthropic-fast-*` | RFC 3339 | [Anthropic](https://platform.claude.com/docs/en/api/rate-limits) |
 | `.xRateLimit` | `x-ratelimit-{limit,remaining,used,reset,resource}` | Unix s or ms | [GitHub](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), [OpenRouter](https://openrouter.ai/docs/api-reference/limits) |
@@ -127,9 +128,18 @@ let (data, response) = try await retry.data(for: request, session: session)
 - **HubSpot** sends no reset time. The rolling window is `interval` (its `window` comes from
   `-Interval-Milliseconds`) and the daily cap is `daily`, which resets at midnight in the account's time
   zone. Search endpoints send none of these headers. The deprecated `-Secondly` pair is skipped.
+- **GitLab** sends the draft 06 trio with a Unix-seconds reset, plus `RateLimit-Name` (used as the
+  limit's `name`, for example `throttle_authenticated_api`) and `RateLimit-Observed` (`used`). It
+  rounds `RateLimit-Limit` to a per-minute figure but counts `RateLimit-Remaining` against the real
+  limit, so on a self-managed instance with a one-hour window the headers can say 120 max and 7150
+  remaining. When `Observed` is sent and something remains, `max` is `remaining + used` instead.
+  When `remaining` is 0 the real limit can't be recovered, so `max` stays the per-minute figure and
+  `used` may be larger than it. Only the most restrictive throttle is reported, and
+  per-action limits such as issue creation are not in these headers at all.
 - **Shopify** REST reports a leaky bucket as `used/size`. `used` and `max` come from it and `remaining`
   is the difference. There is no reset time; the bucket drains at a rate set by the plan.
-- **Clock skew.** Absolute resets (Anthropic, GitHub, OpenRouter, Linear, X) are compared with your clock.
+- **Clock skew.** Absolute resets (Anthropic, GitHub, GitLab, OpenRouter, Linear, X) are compared with
+  your clock.
 - **Repeated headers.** The first non-empty value of an unstructured header wins and every `RateLimit`
   line is read. `HTTPURLResponse` (and some proxies) join repeated lines with `", "`, so
   `Retry-After: 5` sent twice arrives as `5, 5`. Those values are split back at the commas (HTTP dates

@@ -72,8 +72,8 @@ public struct Kind: RawRepresentable, Sendable, Hashable, CustomStringConvertibl
 /// One rate limit bucket reported by the server. Numbers the server did not send are nil.
 public struct Limit: Sendable, Hashable, CustomStringConvertible {
     /// Identifies the bucket within its scheme: `requests`, `project-tokens`, `priority-input-tokens`,
-    /// an IETF policy name, a GitHub resource such as `core`, or a fixed name such as `default`,
-    /// `interval`, `daily` or `user-24hour`. Never empty.
+    /// an IETF policy name, a GitLab throttle, a GitHub resource such as `core`, or a fixed name such
+    /// as `default`, `interval`, `daily` or `user-24hour`. Never empty.
     public var name: String
     /// What the bucket counts.
     public var kind: Kind
@@ -82,7 +82,8 @@ public struct Limit: Sendable, Hashable, CustomStringConvertible {
     /// Size of the bucket (`x-ratelimit-limit`, `q`, and so on).
     public var max: Int64?
     public var remaining: Int64?
-    /// Only sent by some APIs (`x-ratelimit-used` on GitHub, Shopify's call limit).
+    /// Only sent by some APIs (`x-ratelimit-used` on GitHub, Shopify's call limit, GitLab's
+    /// `RateLimit-Observed`).
     public var used: Int64?
     /// When the bucket is expected to be full again, or for IETF `RateLimit` the end of the
     /// effective window.

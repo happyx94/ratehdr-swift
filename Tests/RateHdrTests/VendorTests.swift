@@ -208,4 +208,113 @@ final class VendorTests: XCTestCase {
         XCTAssertEqual(info.limits.map(\.scheme), [.xRateLimit, .xRateLimitNamed, .xRateLimitDashed, .hubSpot, .shopify])
         XCTAssertTrue(info.description.contains("source: x-ratelimit|x-ratelimit-named|x-rate-limit|hubspot|shopify"))
     }
+
+    // GitLab: https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/ and
+    // lib/gitlab/rack_attack/request_throttle_data.rb.
+    private func gitlab(_ name: String, _ max: Int64?, _ remaining: Int64?, _ used: Int64?, _ reset: Date?) -> Limit {
+        Limit(name: name, kind: .requests, scheme: .ietfLegacy, max: max, remaining: remaining, used: used, reset: reset)
+    }
+
+    // NOW is 2026-12-22T02:15:00Z.
+    private let at30s = "Tue, 22 Dec 2026 02:15:30 GMT"
+    private let at60s = "Tue, 22 Dec 2026 02:16:00 GMT"
+
+    func testGitLab() {
+        let info = parse(
+            "RateLimit-Name", "throttle_authenticated_api",
+            "RateLimit-Limit", "2000",
+            "RateLimit-Observed", "67",
+            "RateLimit-Remaining", "1933",
+            "RateLimit-Reset", unixS(.seconds(30))
+        )
+        XCTAssertEqual(info.source, [.ietfLegacy])
+        XCTAssertEqual(info.limits, [gitlab("throttle_authenticated_api", 2000, 1933, 67, after(.seconds(30)))])
+    }
+
+    func testGitLabRoundedLimit() {
+        // Self-managed defaults: 7200 per 3600s, sent as RateLimit-Limit 120.
+        var info = parse(
+            "RateLimit-Name", "throttle_authenticated_api",
+            "RateLimit-Limit", "120",
+            "RateLimit-Observed", "50",
+            "RateLimit-Remaining", "7150",
+            "RateLimit-Reset", unixS(.seconds(1200))
+        )
+        XCTAssertEqual(info.limits, [gitlab("throttle_authenticated_api", 7200, 7150, 50, after(.seconds(1200)))])
+        // A period under a minute rounds the other way: 10 per 30s is sent as 20.
+        info = parse("RateLimit-Limit", "20", "RateLimit-Observed", "4", "RateLimit-Remaining", "6")
+        XCTAssertEqual(info.limits, [gitlab("default", 10, 6, 4, nil)])
+    }
+
+    func testGitLabThrottledKeepsSentLimit() {
+        let reset = after(.seconds(30))
+        let info = parse(
+            "Retry-After", "30",
+            "RateLimit-Name", "throttle_unauthenticated_api",
+            "RateLimit-Limit", "60",
+            "RateLimit-Observed", "67",
+            "RateLimit-Remaining", "0",
+            "RateLimit-Reset", unixS(.seconds(30)),
+            "RateLimit-ResetTime", at30s
+        )
+        XCTAssertEqual(info.source, [.retryAfter, .ietfLegacy])
+        XCTAssertEqual(info.limits, [gitlab("throttle_unauthenticated_api", 60, 0, 67, reset)])
+        XCTAssertEqual(info.waitFor(), .seconds(30))
+    }
+
+    func testGitLabResetTimeFallback() {
+        let reset = after(.seconds(60))
+        let info = parse("RateLimit-Limit", "60", "RateLimit-Remaining", "0", "RateLimit-ResetTime", at60s)
+        XCTAssertEqual(info.limits, [gitlab("default", 60, 0, nil, reset)])
+        // HTTPURLResponse joins repeated lines with ", ", which a date already contains.
+        let joined = RateLimitInfo.parse(
+            ["RateLimit-Limit": "60", "RateLimit-Remaining": "0", "RateLimit-ResetTime": at60s + ", " + at60s],
+            now: NOW
+        )
+        XCTAssertEqual(joined.limits, [gitlab("default", 60, 0, nil, reset)])
+    }
+
+    func testLegacyNameValidated() {
+        for n in ["has space", "semi;colon", String(repeating: "a", count: 65), "caf\u{e9}"] {
+            let info = parse("RateLimit-Name", n, "RateLimit-Limit", "10", "RateLimit-Remaining", "5")
+            XCTAssertEqual(info.limits, [lim("default", .requests, .ietfLegacy, 10, 5, nil)], n)
+        }
+        XCTAssertEqual(parse("RateLimit-Name", "x").limits, [])
+    }
+
+    func testLegacyWithoutObservedUnchanged() {
+        let info = parse("RateLimit-Limit", "100, 100;w=60", "RateLimit-Remaining", "150")
+        XCTAssertEqual(info.limits, [lim("default", .requests, .ietfLegacy, 100, 150, nil, .seconds(60))])
+    }
+
+    func testGitLabEdgeCases() {
+        // The w parameter described the rounded figure, so it goes when max changes.
+        var info = parse("RateLimit-Limit", "120, 120;w=60", "RateLimit-Observed", "50", "RateLimit-Remaining", "7150")
+        XCTAssertEqual(info.limits, [gitlab("default", 7200, 7150, 50, nil)])
+        // When the sum matches the sent limit, the window stays.
+        info = parse("RateLimit-Limit", "100, 100;w=60", "RateLimit-Observed", "40", "RateLimit-Remaining", "60")
+        XCTAssertEqual(
+            info.limits,
+            [Limit(name: "default", kind: .requests, scheme: .ietfLegacy, max: 100, remaining: 60, used: 40, reset: nil, window: .seconds(60))]
+        )
+        // A sum that would overflow keeps the sent limit.
+        info = parse("RateLimit-Limit", "120", "RateLimit-Observed", "1", "RateLimit-Remaining", "9223372036854775807")
+        XCTAssertEqual(info.limits, [gitlab("default", 120, Int64.max, 1, nil)])
+        // A bad Observed is ignored.
+        info = parse("RateLimit-Limit", "120", "RateLimit-Observed", "lots", "RateLimit-Remaining", "7150")
+        XCTAssertEqual(info.limits, [gitlab("default", 120, 7150, nil, nil)])
+        // Observed without Remaining is reported but can't fix max.
+        info = parse("RateLimit-Limit", "120", "RateLimit-Observed", "50")
+        XCTAssertEqual(info.limits, [gitlab("default", 120, nil, 50, nil)])
+        // Repeated names, as separate lines or joined by a proxy, use the first value.
+        info = parse(
+            "RateLimit-Name", "throttle_authenticated_api",
+            "RateLimit-Name", "throttle_authenticated_api",
+            "RateLimit-Limit", "10",
+            "RateLimit-Remaining", "5"
+        )
+        XCTAssertEqual(info.limits, [gitlab("throttle_authenticated_api", 10, 5, nil, nil)])
+        info = parse("RateLimit-Name", "a, a", "RateLimit-Limit", "10", "RateLimit-Remaining", "5")
+        XCTAssertEqual(info.limits, [gitlab("a", 10, 5, nil, nil)])
+    }
 }

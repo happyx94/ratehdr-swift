@@ -51,7 +51,7 @@ try await Task.sleep(for: wait)
 | --- | --- |
 | ``Scheme/retryAfter`` | `Retry-After`, `retry-after-ms` |
 | ``Scheme/ietf`` | `RateLimit`, `RateLimit-Policy` |
-| ``Scheme/ietfLegacy`` | `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` |
+| ``Scheme/ietfLegacy`` | `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, plus `RateLimit-Name`, `RateLimit-Observed` and `RateLimit-ResetTime` (GitLab) |
 | ``Scheme/openAI`` | `x-ratelimit-{limit,remaining,reset}-{name}` |
 | ``Scheme/anthropic`` | `anthropic-ratelimit-{name}-{limit,remaining,reset}` |
 | ``Scheme/xRateLimit`` | `x-ratelimit-{limit,remaining,used,reset,resource}` |
