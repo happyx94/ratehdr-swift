@@ -44,6 +44,10 @@ enum Parser {
         limits += parseSuffixed(ordered, now: now)
         limits += parseAnthropic(ordered, now: now)
         limits += parseXRateLimit(vals, now: now)
+        limits += parseNamed(ordered, now: now)
+        limits += parseDashed(vals, now: now)
+        limits += parseHubSpot(vals)
+        limits += parseShopify(vals)
         for l in limits { source.insert(l.scheme) }
         limits.sort { a, b in
             a.scheme != b.scheme ? a.scheme < b.scheme : a.name.utf16.lexicographicallyPrecedes(b.name.utf16)
@@ -129,9 +133,9 @@ enum Parser {
         return (n, nil)
     }
 
-    private static let fields: Set<Substring> = ["limit", "remaining", "reset"]
+    static let fields: Set<Substring> = ["limit", "remaining", "reset"]
 
-    private struct Triple {
+    struct Triple {
         var limit: Substring?
         var remaining: Substring?
         var reset: Substring?
@@ -209,7 +213,7 @@ enum Parser {
         return l.max == nil && l.remaining == nil && l.used == nil && l.reset == nil ? [] : [l]
     }
 
-    private static func buildLimits(_ groups: [(String, Triple)], scheme: Scheme, now: Date) -> [Limit] {
+    static func buildLimits(_ groups: [(String, Triple)], scheme: Scheme, now: Date) -> [Limit] {
         groups.compactMap { name, g in
             let l = Limit(
                 name: name,

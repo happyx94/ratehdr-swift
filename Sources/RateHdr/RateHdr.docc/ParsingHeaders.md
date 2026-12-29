@@ -55,6 +55,10 @@ try await Task.sleep(for: wait)
 | ``Scheme/openAI`` | `x-ratelimit-{limit,remaining,reset}-{name}` |
 | ``Scheme/anthropic`` | `anthropic-ratelimit-{name}-{limit,remaining,reset}` |
 | ``Scheme/xRateLimit`` | `x-ratelimit-{limit,remaining,used,reset,resource}` |
+| ``Scheme/xRateLimitNamed`` | `x-ratelimit-{name}-{limit,remaining,reset}` (Linear) |
+| ``Scheme/xRateLimitDashed`` | `x-rate-limit-{limit,remaining,reset}`, `x-app-limit-24hour-*`, `x-user-limit-24hour-*` (X) |
+| ``Scheme/hubSpot`` | `X-HubSpot-RateLimit-{Max,Remaining,Interval-Milliseconds,Daily,Daily-Remaining}` |
+| ``Scheme/shopify`` | `X-Shopify-Shop-Api-Call-Limit` (`32/40`) |
 
 One response often carries several schemes, so ``RateLimitInfo/source`` is a set.
 

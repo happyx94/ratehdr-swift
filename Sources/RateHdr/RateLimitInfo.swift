@@ -18,6 +18,15 @@ public enum Scheme: Int, Sendable, Hashable, CaseIterable, Comparable, CustomStr
     case anthropic
     /// `x-ratelimit-{limit,remaining,reset}` without a suffix, used by GitHub, OpenRouter and others.
     case xRateLimit
+    /// `x-ratelimit-{name}-{limit,remaining,reset}`, with the bucket name before the field (Linear).
+    case xRateLimitNamed
+    /// `x-rate-limit-{limit,remaining,reset}` plus the X API's `x-app-limit-24hour-*` and
+    /// `x-user-limit-24hour-*` families.
+    case xRateLimitDashed
+    /// HubSpot's `x-hubspot-ratelimit-*` headers.
+    case hubSpot
+    /// Shopify's `x-shopify-shop-api-call-limit` (`32/40`).
+    case shopify
 
     /// Short name, such as `openai` or `x-ratelimit`.
     public var label: String {
@@ -28,6 +37,10 @@ public enum Scheme: Int, Sendable, Hashable, CaseIterable, Comparable, CustomStr
         case .openAI: "openai"
         case .anthropic: "anthropic"
         case .xRateLimit: "x-ratelimit"
+        case .xRateLimitNamed: "x-ratelimit-named"
+        case .xRateLimitDashed: "x-rate-limit"
+        case .hubSpot: "hubspot"
+        case .shopify: "shopify"
         }
     }
 
@@ -59,7 +72,8 @@ public struct Kind: RawRepresentable, Sendable, Hashable, CustomStringConvertibl
 /// One rate limit bucket reported by the server. Numbers the server did not send are nil.
 public struct Limit: Sendable, Hashable, CustomStringConvertible {
     /// Identifies the bucket within its scheme: `requests`, `project-tokens`, `priority-input-tokens`,
-    /// an IETF policy name, or a GitHub resource such as `core`. Never empty.
+    /// an IETF policy name, a GitHub resource such as `core`, or a fixed name such as `default`,
+    /// `interval`, `daily` or `user-24hour`. Never empty.
     public var name: String
     /// What the bucket counts.
     public var kind: Kind
@@ -68,7 +82,7 @@ public struct Limit: Sendable, Hashable, CustomStringConvertible {
     /// Size of the bucket (`x-ratelimit-limit`, `q`, and so on).
     public var max: Int64?
     public var remaining: Int64?
-    /// Only sent by some APIs (`x-ratelimit-used` on GitHub).
+    /// Only sent by some APIs (`x-ratelimit-used` on GitHub, Shopify's call limit).
     public var used: Int64?
     /// When the bucket is expected to be full again, or for IETF `RateLimit` the end of the
     /// effective window.
@@ -217,7 +231,10 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
     }
 }
 
-private let splitPrefixes = ["retry-after", "x-ratelimit-", "ratelimit-", "anthropic-"]
+private let splitPrefixes = [
+    "retry-after", "x-ratelimit-", "ratelimit-", "anthropic-", "x-rate-limit-", "x-app-limit-", "x-user-limit-",
+    "x-hubspot-ratelimit-", "x-shopify-shop-api-call-limit",
+]
 private let dayNames: Set<Substring> = [
     "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",
     "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",

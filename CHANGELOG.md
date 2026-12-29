@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+New header families, the same as the Go and npm versions. Limits that parsed before still parse the
+same way.
+
+- Linear: `x-ratelimit-{name}-{limit,remaining,reset}` with the bucket name first (`requests`,
+  `complexity`, `endpoint-requests`), resets in Unix milliseconds. New scheme `.xRateLimitNamed`.
+  Other APIs that put the bucket name first are read the same way.
+- X API: `x-rate-limit-{limit,remaining,reset}` plus the 24-hour `x-app-limit-24hour-*` and
+  `x-user-limit-24hour-*` caps on posting endpoints. New scheme `.xRateLimitDashed`.
+- HubSpot: `X-HubSpot-RateLimit-Max`, `-Remaining` and `-Interval-Milliseconds` as the `interval`
+  limit, `-Daily` and `-Daily-Remaining` as `daily`. New scheme `.hubSpot`.
+- Shopify REST: `X-Shopify-Shop-Api-Call-Limit` (`32/40`) with `used`, `max` and `remaining`. New
+  scheme `.shopify`.
+- Before this release all four were dropped, so `waitFor()` on a successful response could miss an
+  empty X daily cap or Linear endpoint limit.
+- Values of the new headers joined with `", "` by `HTTPURLResponse` are split back like the others.
+- `Scheme` has four new cases. A `switch` over `Scheme` without a `default` needs the new cases
+  added.
+
+### Also in this release
 
 - CI runs the tests on an Android emulator (x86_64, API 28, Swift 6.4.4). Before, Android was
   build only.

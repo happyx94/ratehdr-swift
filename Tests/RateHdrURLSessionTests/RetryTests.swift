@@ -81,6 +81,28 @@ final class RetryTests: XCTestCase {
         XCTAssertEqual(sleeps, [])
     }
 
+    func testXDailyCapIsReturned() async throws {
+        // X's user cap is spent for hours and there is no Retry-After: the response comes back
+        // instead of a long sleep.
+        let s = Script([
+            response(429, [
+                "x-rate-limit-limit": "100",
+                "x-rate-limit-remaining": "99",
+                "x-rate-limit-reset": String(Int64(NOW.timeIntervalSince1970) + 15 * 60),
+                "x-user-limit-24hour-limit": "100",
+                "x-user-limit-24hour-remaining": "0",
+                "x-user-limit-24hour-reset": String(Int64(NOW.timeIntervalSince1970) + 5 * 3600),
+            ]),
+            response(200),
+        ])
+        let status = try await sendScripted(retrier(s) { $0.maxWait = .seconds(30) }, s)
+        XCTAssertEqual(status, 429)
+        let calls = await s.calls
+        let sleeps = await s.sleeps
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(sleeps, [])
+    }
+
     func testGuessedWaitIsCappedAtMaxWait() async throws {
         // OpenAI style: rejected without an empty bucket, so the wait comes from the earliest reset.
         let s = Script([

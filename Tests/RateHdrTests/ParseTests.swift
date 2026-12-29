@@ -671,7 +671,9 @@ final class FuzzTests: XCTestCase {
             "retry-after", "retry-after-ms", "ratelimit", "ratelimit-policy", "ratelimit-limit",
             "ratelimit-remaining", "ratelimit-reset", "x-ratelimit-limit", "x-ratelimit-reset",
             "x-ratelimit-reset-after", "x-ratelimit-remaining-tokens", "x-ratelimit-reset-requests",
-            "anthropic-ratelimit-tokens-reset", "x-ratelimit-used",
+            "anthropic-ratelimit-tokens-reset", "x-ratelimit-used", "x-ratelimit-requests-reset",
+            "x-rate-limit-reset", "x-user-limit-24hour-remaining", "x-hubspot-ratelimit-interval-milliseconds",
+            "x-hubspot-ratelimit-max", "x-shopify-shop-api-call-limit",
         ]
         let alphabet = Array("0123456789.;=,\"-:*?aqwrtcAZ ()\\/eEsmhnu\u{00B5}\t")
         for _ in 0..<20000 {

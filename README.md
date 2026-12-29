@@ -4,8 +4,8 @@
 [![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fhappyx94%2Fratehdr-swift%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/happyx94/ratehdr-swift)
 [![CI](https://github.com/happyx94/ratehdr-swift/actions/workflows/ci.yml/badge.svg)](https://github.com/happyx94/ratehdr-swift/actions/workflows/ci.yml)
 
-Parse rate limit headers (Retry-After, IETF RateLimit, OpenAI, Anthropic, GitHub) in Swift, and retry
-429s politely with URLSession.
+Parse rate limit headers (Retry-After, IETF RateLimit, OpenAI, Anthropic, GitHub, X, Linear, HubSpot,
+Shopify) in Swift, and retry 429s politely with URLSession.
 
 Every API spells its limits differently: OpenAI sends `6m0s`, Anthropic sends an RFC 3339 time, GitHub
 sends Unix seconds, OpenRouter sends Unix milliseconds, Cloudflare sends an IETF structured field.
@@ -18,7 +18,7 @@ Swift port of [ratehdr](https://github.com/happyx94/ratehdr) (Go),
 [ratehdr-kotlin](https://github.com/happyx94/ratehdr-kotlin), with the same parsing rules and test cases.
 
 ```swift
-.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.1.2")
+.package(url: "https://github.com/happyx94/ratehdr-swift", from: "0.2.0")
 ```
 
 Then add `RateHdr` (parser only) or `RateHdrURLSession` (parser plus retry, and it re-exports `RateHdr`)
@@ -93,6 +93,10 @@ let (data, response) = try await retry.data(for: request, session: session)
 | `.openAI` | `x-ratelimit-{limit,remaining,reset}-{name}` | `1s`, `6m0s`, `20ms`, or seconds | [OpenAI](https://developers.openai.com/api/docs/guides/rate-limits), [Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/quota), [Groq](https://console.groq.com/docs/rate-limits), [Mistral](https://docs.mistral.ai/resources/known-limitations) |
 | `.anthropic` | `anthropic-ratelimit-{name}-{limit,remaining,reset}`, `anthropic-priority-*`, `anthropic-fast-*` | RFC 3339 | [Anthropic](https://platform.claude.com/docs/en/api/rate-limits) |
 | `.xRateLimit` | `x-ratelimit-{limit,remaining,used,reset,resource}` | Unix s or ms | [GitHub](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), [OpenRouter](https://openrouter.ai/docs/api-reference/limits) |
+| `.xRateLimitNamed` | `x-ratelimit-{name}-{limit,remaining,reset}` | Unix ms (Linear), or s | [Linear](https://linear.app/developers/rate-limiting) |
+| `.xRateLimitDashed` | `x-rate-limit-{limit,remaining,reset}`, `x-app-limit-24hour-*`, `x-user-limit-24hour-*` | Unix s | [X](https://docs.x.com/x-api/fundamentals/rate-limits) |
+| `.hubSpot` | `X-HubSpot-RateLimit-{Max,Remaining,Interval-Milliseconds}`, `-Daily`, `-Daily-Remaining` | none | [HubSpot](https://developers.hubspot.com/docs/developer-tooling/platform/usage-guidelines) |
+| `.shopify` | `X-Shopify-Shop-Api-Call-Limit` (`32/40`) | none | [Shopify](https://shopify.dev/docs/api/admin-rest/usage/rate-limits) |
 
 `info.source` is a set, since one response often carries several schemes (`Retry-After` plus
 `x-ratelimit-*`).
@@ -113,7 +117,19 @@ let (data, response) = try await retry.data(for: request, session: session)
   field is ignored as a whole.
 - **Anthropic** rounds token `remaining` to the nearest thousand, so 0 does not always mean empty. The
   undocumented `anthropic-ratelimit-unified-*` headers are skipped.
-- **Clock skew.** Absolute resets (Anthropic, GitHub, OpenRouter) are compared with your clock.
+- **Linear** sends `requests`, `complexity` and, when one endpoint has its own limit,
+  `endpoint-requests` buckets. `X-RateLimit-Endpoint-Name` and `X-Complexity` are not read. Other APIs
+  that put the bucket name first are read the same way.
+- **X**: the per-endpoint window (15 minutes on most endpoints) is named `default`, and the posting
+  caps `app-24hour` and `user-24hour`. When the daily user cap is spent, `waitFor()` returns the time
+  until it resets, which can be hours; `RateLimitRetry` hands that response back instead of sleeping
+  past `maxWait`.
+- **HubSpot** sends no reset time. The rolling window is `interval` (its `window` comes from
+  `-Interval-Milliseconds`) and the daily cap is `daily`, which resets at midnight in the account's time
+  zone. Search endpoints send none of these headers. The deprecated `-Secondly` pair is skipped.
+- **Shopify** REST reports a leaky bucket as `used/size`. `used` and `max` come from it and `remaining`
+  is the difference. There is no reset time; the bucket drains at a rate set by the plan.
+- **Clock skew.** Absolute resets (Anthropic, GitHub, OpenRouter, Linear, X) are compared with your clock.
 - **Repeated headers.** The first non-empty value of an unstructured header wins and every `RateLimit`
   line is read. `HTTPURLResponse` (and some proxies) join repeated lines with `", "`, so
   `Retry-After: 5` sent twice arrives as `5, 5`. Those values are split back at the commas (HTTP dates
