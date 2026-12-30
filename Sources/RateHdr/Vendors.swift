@@ -47,14 +47,25 @@ extension Parser {
     // and x-user-limit-24hour-*. X sends resets as Unix seconds; the size heuristic in parseReset
     // applies as for the other families.
     //
+    // Two neighbors share the default family. Zendesk sends the account limit as a bare
+    // x-rate-limit next to x-rate-limit-remaining; it is used as max when x-rate-limit-limit is
+    // absent. Mapbox adds x-rate-limit-interval, the window in seconds.
+    //
     // https://docs.x.com/x-api/fundamentals/rate-limits
+    // https://developer.zendesk.com/documentation/api-basics/best-practices/best-practices-for-avoiding-rate-limiting
+    // https://docs.mapbox.com/api/
     static func parseDashed(_ vals: [String: Substring], now: Date) -> [Limit] {
         var out = [Limit]()
         for f in dashedFamilies {
-            let lim = vals[f.prefix + "limit"]
+            let isDefault = f.name == "default"
+            let lim = vals[f.prefix + "limit"] ?? (isDefault ? vals["x-rate-limit"] : nil)
             let rem = vals[f.prefix + "remaining"]
             let rst = vals[f.prefix + "reset"]
             if lim == nil && rem == nil && rst == nil { continue }
+            var window = f.window
+            if isDefault, let s = vals["x-rate-limit-interval"].flatMap(parseCount), s > 0, s < maxWindowSeconds {
+                window = .seconds(s)
+            }
             let l = Limit(
                 name: f.name,
                 kind: .requests,
@@ -62,7 +73,7 @@ extension Parser {
                 max: lim.flatMap(parseCount),
                 remaining: rem.flatMap(parseCount),
                 reset: rst.flatMap { parseReset($0, now: now) },
-                window: f.window
+                window: window
             )
             if l.max == nil && l.remaining == nil && l.reset == nil { continue }
             out.append(l)
@@ -118,5 +129,37 @@ extension Parser {
                 max: size, remaining: Swift.max(0, size - used), used: used
             ),
         ]
+    }
+
+    // Zendesk's per-endpoint headers, zendesk-ratelimit-{name}: total=100; remaining=99;
+    // resets=41. total is the allocation, remaining what is left and resets the seconds until it
+    // refills. The name is the endpoint ("tickets-index", "tickets-update", "search-index"). Zendesk's account-wide limit arrives in x-rate-limit and the RateLimit-*
+    // trio, read by the other parsers. A value joined from repeated lines was already split.
+    //
+    // https://developer.zendesk.com/documentation/api-basics/best-practices/best-practices-for-avoiding-rate-limiting
+    // https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/
+    static func parseZendesk(_ vals: [(String, Substring)], now: Date) -> [Limit] {
+        let p = "zendesk-ratelimit-"
+        var out = [Limit]()
+        for (k, v) in vals {
+            guard k.hasPrefix(p) else { continue }
+            let name = k.dropFirst(p.count)
+            guard isLimitName(name) else { continue }
+            var l = Limit(name: String(name), kind: .requests, scheme: .zendesk)
+            for part in v.split(separator: ";") {
+                guard let eq = part.firstIndex(of: "=") else { continue }
+                let val = trimmed(part[part.index(after: eq)...])
+                switch trimmed(part[..<eq]).lowercased() {
+                case "total": l.max = parseCount(val)
+                case "remaining": l.remaining = parseCount(val)
+                case "resets":
+                    if let d = parseSeconds(val) { l.reset = now.addingTimeInterval(seconds(d)) }
+                default: break
+                }
+            }
+            if l.max == nil && l.remaining == nil && l.reset == nil { continue }
+            out.append(l)
+        }
+        return out
     }
 }

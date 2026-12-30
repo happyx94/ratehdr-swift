@@ -16,17 +16,20 @@ public enum Scheme: Int, Sendable, Hashable, CaseIterable, Comparable, CustomStr
     case openAI
     /// `anthropic-*-{limit,remaining,reset}`.
     case anthropic
-    /// `x-ratelimit-{limit,remaining,reset}` without a suffix, used by GitHub, OpenRouter and others.
+    /// `x-ratelimit-{limit,remaining,reset}` without a suffix, used by GitHub, OpenRouter,
+    /// Discord (with `-reset-after` and `-bucket`) and Reddit.
     case xRateLimit
     /// `x-ratelimit-{name}-{limit,remaining,reset}`, with the bucket name before the field (Linear).
     case xRateLimitNamed
     /// `x-rate-limit-{limit,remaining,reset}` plus the X API's `x-app-limit-24hour-*` and
-    /// `x-user-limit-24hour-*` families.
+    /// `x-user-limit-24hour-*` families, Mapbox's `x-rate-limit-interval` and Zendesk's bare `x-rate-limit`.
     case xRateLimitDashed
     /// HubSpot's `x-hubspot-ratelimit-*` headers.
     case hubSpot
     /// Shopify's `x-shopify-shop-api-call-limit` (`32/40`).
     case shopify
+    /// Zendesk's per-endpoint `zendesk-ratelimit-{endpoint}` (`total=100; remaining=99; resets=41`).
+    case zendesk
 
     /// Short name, such as `openai` or `x-ratelimit`.
     public var label: String {
@@ -41,6 +44,7 @@ public enum Scheme: Int, Sendable, Hashable, CaseIterable, Comparable, CustomStr
         case .xRateLimitDashed: "x-rate-limit"
         case .hubSpot: "hubspot"
         case .shopify: "shopify"
+        case .zendesk: "zendesk"
         }
     }
 
@@ -233,8 +237,8 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
 }
 
 private let splitPrefixes = [
-    "retry-after", "x-ratelimit-", "ratelimit-", "anthropic-", "x-rate-limit-", "x-app-limit-", "x-user-limit-",
-    "x-hubspot-ratelimit-", "x-shopify-shop-api-call-limit",
+    "retry-after", "x-ratelimit-", "ratelimit-", "anthropic-", "x-rate-limit", "x-app-limit-", "x-user-limit-",
+    "x-hubspot-ratelimit-", "x-shopify-shop-api-call-limit", "zendesk-ratelimit-",
 ]
 private let dayNames: Set<Substring> = [
     "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",

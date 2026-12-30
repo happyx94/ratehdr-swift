@@ -317,4 +317,111 @@ final class VendorTests: XCTestCase {
         info = parse("RateLimit-Name", "a, a", "RateLimit-Limit", "10", "RateLimit-Remaining", "5")
         XCTAssertEqual(info.limits, [gitlab("a", 10, 5, nil, nil)])
     }
+
+    func testDiscord() {
+        // https://docs.discord.com/developers/topics/rate-limits
+        let info = parse(
+            "X-RateLimit-Limit", "5",
+            "X-RateLimit-Remaining", "0",
+            "X-RateLimit-Reset", unixS(.seconds(3600)), // a skewed clock would show this
+            "X-RateLimit-Reset-After", "1.250",
+            "X-RateLimit-Bucket", "abcd1234"
+        )
+        XCTAssertEqual(info.source, [.xRateLimit])
+        XCTAssertEqual(info.limits, [
+            Limit(name: "abcd1234", kind: .requests, scheme: .xRateLimit, max: 5, remaining: 0, reset: after(.milliseconds(1250))),
+        ])
+        XCTAssertEqual(info.waitFor(), .milliseconds(1250))
+
+        let g = parse("Retry-After", "65", "X-RateLimit-Global", "true", "X-RateLimit-Scope", "global")
+        XCTAssertEqual(g.source, [.retryAfter])
+        XCTAssertEqual(g.limits, [])
+        XCTAssertEqual(g.waitFor(), .seconds(65))
+
+        XCTAssertEqual(parse("X-RateLimit-Remaining", "1", "X-RateLimit-Resource", "core", "X-RateLimit-Bucket", "abcd").limits.first?.name, "core")
+        XCTAssertEqual(parse("X-RateLimit-Remaining", "1", "X-RateLimit-Bucket", "a b").limits.first?.name, "default")
+    }
+
+    func testReddit() {
+        // https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki
+        XCTAssertEqual(parse("X-Ratelimit-Used", "2", "X-Ratelimit-Remaining", "98.0", "X-Ratelimit-Reset", "388").limits, [
+            Limit(name: "default", kind: .requests, scheme: .xRateLimit, max: 100, remaining: 98, used: 2, reset: after(.seconds(388))),
+        ])
+        XCTAssertEqual(parse("X-RateLimit-Limit", "60", "X-RateLimit-Remaining", "10", "X-RateLimit-Used", "49").limits, [
+            Limit(name: "default", kind: .requests, scheme: .xRateLimit, max: 60, remaining: 10, used: 49),
+        ])
+        XCTAssertEqual(parse("X-RateLimit-Used", "3").limits, [
+            Limit(name: "default", kind: .requests, scheme: .xRateLimit, used: 3),
+        ])
+        XCTAssertNil(parse("X-RateLimit-Used", "1", "X-RateLimit-Remaining", String(Int64.max)).limits.first?.max)
+    }
+
+    func testZendesk() {
+        // https://developer.zendesk.com/documentation/api-basics/best-practices/best-practices-for-avoiding-rate-limiting
+        let info = parse(
+            "X-Rate-Limit", "700",
+            "Ratelimit-Limit", "700",
+            "X-Rate-Limit-Remaining", "699",
+            "Ratelimit-Remaining", "699",
+            "Ratelimit-Reset", "41",
+            "Zendesk-Ratelimit-Tickets-Index", "total=100; remaining=99; resets=41"
+        )
+        XCTAssertEqual(info.source, [.ietfLegacy, .xRateLimitDashed, .zendesk])
+        XCTAssertEqual(info.limits, [
+            Limit(name: "default", kind: .requests, scheme: .ietfLegacy, max: 700, remaining: 699, reset: after(.seconds(41))),
+            Limit(name: "default", kind: .requests, scheme: .xRateLimitDashed, max: 700, remaining: 699),
+            Limit(name: "tickets-index", kind: .requests, scheme: .zendesk, max: 100, remaining: 99, reset: after(.seconds(41))),
+        ])
+
+        let more = parse(
+            "zendesk-ratelimit-tickets-update", " Total = 100 ;REMAINING=0;resets=7 ",
+            "zendesk-ratelimit-tickets-index-deep-pagination", "total=30; remaining=29; resets=60, total=30; remaining=28; resets=60",
+            "zendesk-ratelimit-search-index", "garbage",
+            "zendesk-ratelimit-", "total=1"
+        )
+        XCTAssertEqual(more.limits, [
+            Limit(name: "tickets-index-deep-pagination", kind: .requests, scheme: .zendesk, max: 30, remaining: 29, reset: after(.seconds(60))),
+            Limit(name: "tickets-update", kind: .requests, scheme: .zendesk, max: 100, remaining: 0, reset: after(.seconds(7))),
+        ])
+        XCTAssertEqual(more.waitFor(), .seconds(7))
+
+        XCTAssertEqual(parse("X-Rate-Limit", "700", "X-Rate-Limit-Limit", "900").limits, [
+            Limit(name: "default", kind: .requests, scheme: .xRateLimitDashed, max: 900),
+        ])
+    }
+
+    func testMapbox() {
+        // https://docs.mapbox.com/api/
+        XCTAssertEqual(parse("X-Rate-Limit-Interval", "60", "X-Rate-Limit-Limit", "100000", "X-Rate-Limit-Reset", unixS(.seconds(30))).limits, [
+            Limit(name: "default", kind: .requests, scheme: .xRateLimitDashed, max: 100_000, reset: after(.seconds(30)), window: .seconds(60)),
+        ])
+        XCTAssertEqual(parse("X-Rate-Limit-Interval", "60").limits, [])
+        XCTAssertEqual(parse("X-Rate-Limit-Interval", "-5", "X-Rate-Limit-Limit", "10").limits, [
+            Limit(name: "default", kind: .requests, scheme: .xRateLimitDashed, max: 10),
+        ])
+    }
+
+    func testV040Edges() {
+        XCTAssertEqual(parse("X-RateLimit-Remaining", "1", "X-RateLimit-Bucket", "abcd, abcd").limits.first?.name, "abcd")
+        XCTAssertEqual(parse("X-RateLimit-Remaining", "1", "X-RateLimit-Bucket", "abcd", "X-RateLimit-Bucket", "abcd").limits.first?.name, "abcd")
+        XCTAssertEqual(parse("X-RateLimit-Remaining", "1", "X-RateLimit-Bucket", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").limits.first?.name, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        XCTAssertEqual(parse("X-RateLimit-Remaining", "1", "X-RateLimit-Bucket", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").limits.first?.name, "default")
+        XCTAssertEqual(parse("X-RateLimit-Limit", "abc", "X-RateLimit-Used", "1", "X-RateLimit-Remaining", "9").limits.first?.max, 10)
+        XCTAssertNil(parse("X-RateLimit-Used", "-1", "X-RateLimit-Remaining", "9").limits.first?.max)
+        XCTAssertEqual(parse("X-Rate-Limit", "700").limits, [
+            Limit(name: "default", kind: .requests, scheme: .xRateLimitDashed, max: 700),
+        ])
+        XCTAssertNil(parse("X-Rate-Limit-Interval", "9223372037", "X-Rate-Limit-Limit", "10").limits.first?.window)
+        let day = parse("X-Rate-Limit-Interval", "60", "x-app-limit-24hour-limit", "10").limits
+        XCTAssertEqual(day.count, 1)
+        XCTAssertEqual(day.first?.name, "app-24hour")
+        XCTAssertEqual(day.first?.window, .seconds(86400))
+        XCTAssertEqual(parse(
+            "zendesk-ratelimit-deleted-tickets-destroy_many", "remaining=-1; resets=soon; total=",
+            "zendesk-ratelimit-tickets-update", "resets=7",
+            "zendesk-ratelimit-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "total=1"
+        ).limits, [
+            Limit(name: "tickets-update", kind: .requests, scheme: .zendesk, reset: after(.seconds(7))),
+        ])
+    }
 }

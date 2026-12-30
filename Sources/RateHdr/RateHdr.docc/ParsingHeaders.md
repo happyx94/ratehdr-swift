@@ -54,11 +54,12 @@ try await Task.sleep(for: wait)
 | ``Scheme/ietfLegacy`` | `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, plus `RateLimit-Name`, `RateLimit-Observed` and `RateLimit-ResetTime` (GitLab) |
 | ``Scheme/openAI`` | `x-ratelimit-{limit,remaining,reset}-{name}` |
 | ``Scheme/anthropic`` | `anthropic-ratelimit-{name}-{limit,remaining,reset}` |
-| ``Scheme/xRateLimit`` | `x-ratelimit-{limit,remaining,used,reset,resource}` |
+| ``Scheme/xRateLimit`` | `x-ratelimit-{limit,remaining,used,reset,resource}`, plus `x-ratelimit-reset-after` and `x-ratelimit-bucket` (Discord) |
 | ``Scheme/xRateLimitNamed`` | `x-ratelimit-{name}-{limit,remaining,reset}` (Linear) |
-| ``Scheme/xRateLimitDashed`` | `x-rate-limit-{limit,remaining,reset}`, `x-app-limit-24hour-*`, `x-user-limit-24hour-*` (X) |
+| ``Scheme/xRateLimitDashed`` | `x-rate-limit-{limit,remaining,reset}`, `x-app-limit-24hour-*`, `x-user-limit-24hour-*` (X), `x-rate-limit-interval` (Mapbox), a bare `x-rate-limit` (Zendesk) |
 | ``Scheme/hubSpot`` | `X-HubSpot-RateLimit-{Max,Remaining,Interval-Milliseconds,Daily,Daily-Remaining}` |
 | ``Scheme/shopify`` | `X-Shopify-Shop-Api-Call-Limit` (`32/40`) |
+| ``Scheme/zendesk`` | `Zendesk-RateLimit-{endpoint}` (`total=100; remaining=99; resets=41`) |
 
 One response often carries several schemes, so ``RateLimitInfo/source`` is a set.
 

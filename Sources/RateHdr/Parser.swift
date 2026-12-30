@@ -4,7 +4,7 @@
     import Foundation
 #endif
 
-private let maxWindowSeconds = Int64.max / 1_000_000_000
+let maxWindowSeconds = Int64.max / 1_000_000_000
 
 enum Parser {
     static func parse(_ headers: some Sequence<(String, String)>, now: Date) -> RateLimitInfo {
@@ -48,6 +48,7 @@ enum Parser {
         limits += parseDashed(vals, now: now)
         limits += parseHubSpot(vals)
         limits += parseShopify(vals)
+        limits += parseZendesk(ordered, now: now)
         for l in limits { source.insert(l.scheme) }
         limits.sort { a, b in
             a.scheme != b.scheme ? a.scheme < b.scheme : a.name.utf16.lexicographicallyPrecedes(b.name.utf16)
@@ -132,7 +133,7 @@ enum Parser {
 
     // A short header token (letters, digits, "_", "-", ".") is accepted as a limit name, so odd
     // values never end up in logs or metrics labels.
-    private static func isLimitName(_ v: Substring) -> Bool {
+    static func isLimitName(_ v: Substring) -> Bool {
         !v.isEmpty && v.utf8.count <= 64
             && v.utf8.allSatisfy { c in
                 (c >= 0x61 && c <= 0x7A) || (c >= 0x41 && c <= 0x5A) || (c >= 0x30 && c <= 0x39)
@@ -219,6 +220,13 @@ enum Parser {
     // The unsuffixed x-ratelimit-* family. GitHub sends reset as Unix seconds, OpenRouter as Unix
     // milliseconds; the size heuristic in parseReset tells them apart. x-ratelimit-reset-after, if
     // sent, is seconds from now and wins over x-ratelimit-reset.
+    //
+    // The name is x-ratelimit-resource (GitHub), else x-ratelimit-bucket (Discord's id for routes
+    // that share a limit), else "default". When no limit is sent but used and remaining are
+    // (Reddit), max is their sum.
+    //
+    // https://docs.discord.com/developers/topics/rate-limits
+    // https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki
     private static func parseXRateLimit(_ vals: [String: Substring], now: Date) -> [Limit] {
         let lim = vals["x-ratelimit-limit"]
         let rem = vals["x-ratelimit-remaining"]
@@ -228,8 +236,9 @@ enum Parser {
         if lim == nil && rem == nil && rst == nil && after == nil && used == nil { return [] }
         var reset = after.flatMap(parseSeconds).map { now.addingTimeInterval(seconds($0)) }
         if reset == nil, let rst { reset = parseReset(rst, now: now) }
-        let l = Limit(
-            name: vals["x-ratelimit-resource"].map(String.init) ?? "default",
+        let bucket = vals["x-ratelimit-bucket"].map(trimmed).flatMap { isLimitName($0) ? String($0) : nil }
+        var l = Limit(
+            name: vals["x-ratelimit-resource"].map(String.init) ?? bucket ?? "default",
             kind: .requests,
             scheme: .xRateLimit,
             max: lim.flatMap(parseCount),
@@ -237,6 +246,10 @@ enum Parser {
             used: used.flatMap(parseCount),
             reset: reset
         )
+        if l.max == nil, let u = l.used, let r = l.remaining {
+            let (sum, overflow) = u.addingReportingOverflow(r)
+            if !overflow { l.max = sum }
+        }
         return l.max == nil && l.remaining == nil && l.used == nil && l.reset == nil ? [] : [l]
     }
 
