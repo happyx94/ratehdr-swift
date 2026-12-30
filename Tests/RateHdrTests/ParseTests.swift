@@ -471,6 +471,9 @@ final class ParseTests: XCTestCase {
             now: NOW
         )
         XCTAssertEqual(gh.limits, [lim("core", .requests, .xRateLimit, 60, 0, after(secs(60)))])
+        let at = "Tue, 22 Dec 2026 02:16:00 GMT"
+        let rst = RateLimitInfo.parse(["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": at + ", " + at], now: NOW)
+        XCTAssertEqual(rst.limits.map(\.reset), [after(secs(60))])
         let oa = RateLimitInfo.parse(
             ["x-ratelimit-remaining-tokens": "10, 10", "x-ratelimit-reset-tokens": "6m0s, 6m0s"], now: NOW
         )

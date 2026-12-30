@@ -337,6 +337,31 @@ final class VendorTests: XCTestCase {
         XCTAssertEqual(g.source, [.retryAfter])
         XCTAssertEqual(g.limits, [])
         XCTAssertEqual(g.waitFor(), .seconds(65))
+        XCTAssertTrue(g.global)
+        XCTAssertEqual(g.scope, "global")
+        XCTAssertFalse(info.global)
+        XCTAssertNil(info.scope)
+
+        // Per-route and shared 429s keep the route headers and are not global.
+        let u = parse(
+            "Retry-After", "2", "X-RateLimit-Limit", "10", "X-RateLimit-Remaining", "0",
+            "X-RateLimit-Bucket", "abcd", "X-RateLimit-Scope", "User"
+        )
+        XCTAssertFalse(u.global)
+        XCTAssertEqual(u.scope, "user")
+        XCTAssertEqual(u.limits.map(\.name), ["abcd"])
+        let shared = RateLimitInfo.parse(["X-RateLimit-Scope": "shared, shared"], now: NOW)
+        XCTAssertFalse(shared.global)
+        XCTAssertEqual(shared.scope, "shared")
+        XCTAssertEqual(shared.source, [])
+        XCTAssertEqual(parse("X-RateLimit-Global", "True").global, true)
+        XCTAssertNil(parse("X-RateLimit-Global", "True").scope)
+        XCTAssertEqual(parse("X-RateLimit-Scope", "global").global, true)
+        XCTAssertEqual(parse("X-RateLimit-Global", "false", "X-RateLimit-Scope", "user").global, false)
+        XCTAssertEqual(parse("X-RateLimit-Global", "1").global, false)
+        XCTAssertNil(parse("X-RateLimit-Scope", "a b").scope)
+        XCTAssertNil(parse("X-RateLimit-Scope", "\u{212A}ey").scope)
+        XCTAssertTrue(g.description.contains("global: true, scope: global"), g.description)
 
         XCTAssertEqual(parse("X-RateLimit-Remaining", "1", "X-RateLimit-Resource", "core", "X-RateLimit-Bucket", "abcd").limits.first?.name, "core")
         XCTAssertEqual(parse("X-RateLimit-Remaining", "1", "X-RateLimit-Bucket", "a b").limits.first?.name, "default")

@@ -53,7 +53,13 @@ enum Parser {
         limits.sort { a, b in
             a.scheme != b.scheme ? a.scheme < b.scheme : a.name.utf16.lexicographicallyPrecedes(b.name.utf16)
         }
-        return RateLimitInfo(at: now, source: source, limits: limits, retryAfter: retryAfter)
+        // Discord's X-RateLimit-Global and X-RateLimit-Scope, sent only on a 429. They add no limit
+        // and no source. https://docs.discord.com/developers/topics/rate-limits
+        let scope = vals["x-ratelimit-scope"].flatMap { isLimitName($0) ? $0.lowercased() : nil }
+        let global = vals["x-ratelimit-global"]?.lowercased() == "true" || scope == "global"
+        return RateLimitInfo(
+            at: now, source: source, limits: limits, retryAfter: retryAfter, global: global, scope: scope
+        )
     }
 
     // Retry-After (RFC 9110 section 10.2.3) and retry-after-ms. retry-after-ms wins when both are

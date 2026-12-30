@@ -138,17 +138,30 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
     /// longer than `Int64.max` nanoseconds (about 292 years) are clamped there, here and in
     /// ``waitFor()`` and ``waitForRetry()``.
     public let retryAfter: Duration?
+    /// True when the server says a 429 came from a limit on all of the caller's requests, not one
+    /// route: Discord's `X-RateLimit-Global: true` or `X-RateLimit-Scope: global`. Pause every
+    /// queue, not just the one for this route.
+    public let global: Bool
+    /// Discord's `X-RateLimit-Scope` in lower case, sent only on a 429: `user` (a per-route limit for
+    /// this bot or user), `global` (the caller's limit across all routes) or `shared` (a limit on the resource,
+    /// which doesn't count toward Discord's invalid request limit). Nil when not sent.
+    public let scope: String?
 
     /// Builds a value directly, for example to test code that reacts to rate limits. `parse` is the
     /// usual way to get one.
-    public init(at: Date, source: Set<Scheme>, limits: [Limit], retryAfter: Duration?) {
+    public init(
+        at: Date, source: Set<Scheme>, limits: [Limit], retryAfter: Duration?, global: Bool = false,
+        scope: String? = nil
+    ) {
         self.at = at
         self.source = source
         self.limits = limits
         self.retryAfter = retryAfter
+        self.global = global
+        self.scope = scope
     }
 
-    /// True when no header matched.
+    /// True when no limit or `Retry-After` header matched. ``global`` and ``scope`` don't count.
     public var isEmpty: Bool { source.isEmpty }
 
     /// The first limit with the given kind, or nil.
@@ -192,7 +205,7 @@ public struct RateLimitInfo: Sendable, Hashable, CustomStringConvertible {
 
     public var description: String {
         let src = source.sorted().map(\.label).joined(separator: "|")
-        return "RateLimitInfo(at: \(at), source: \(src), limits: \(limits), retryAfter: \(retryAfter.map { "\($0)" } ?? "nil"))"
+        return "RateLimitInfo(at: \(at), source: \(src), limits: \(limits), retryAfter: \(retryAfter.map { "\($0)" } ?? "nil"), global: \(global), scope: \(scope ?? "nil"))"
     }
 
     /// Parses rate limit headers from name and value pairs in wire order. Names are matched
@@ -241,8 +254,8 @@ private let splitPrefixes = [
     "x-hubspot-ratelimit-", "x-shopify-shop-api-call-limit", "zendesk-ratelimit-",
 ]
 private let dayNames: Set<Substring> = [
-    "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",
-    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+    "mon", "tue", "wed", "thu", "fri", "sat", "sun",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
 ]
 
 /// Splits a value that was joined from repeated header lines with `", "`, in order. A piece that is
@@ -256,7 +269,7 @@ func splitJoined(_ name: String, _ value: String) -> [Substring] {
     var parts = value.split(separator: ",", omittingEmptySubsequences: false)[...]
     var out = [Substring]()
     while let p = parts.popFirst() {
-        if dayNames.contains(trimmed(p)), let next = parts.popFirst() {
+        if dayNames.contains(trimmed(p).lowercased()[...]), let next = parts.popFirst() {
             out.append(value[p.startIndex..<next.endIndex])
         } else {
             out.append(p)

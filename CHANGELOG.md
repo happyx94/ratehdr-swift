@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+The same as Go ratehdr v0.5.0 and npm 0.5.0.
+
+- Discord: on a 429, `X-RateLimit-Global` and `X-RateLimit-Scope` are read into the new `RateLimitInfo`
+  fields `global` and `scope`. `global` is true when either header says the limit is global; then pause
+  every queue. They add no limit and no scheme.
+- `RateLimitInfo.init` takes optional `global` and `scope` arguments, so existing calls still
+  compile.
+- `RateLimitInfo.description` now ends with `global` and `scope`.
+
 ## 0.4.0
 
 The same as Go ratehdr v0.4.0 and npm 0.4.0.
